@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx --yes create-expo-app@latest . --template blank-typescript --no-install)",
+      "Bash(command -v node npm npx yarn pnpm bun)",
+      "Bash(npm -v)",
+      "Bash(npm install:*)",
+      "Bash(npm view:*)",
+      "Bash(npx --yes expo install --check)",
+      "Bash(npx --yes expo install --fix)",
+      "Bash(npx --yes tsc --noEmit)",
+      "Bash(npx --yes expo export --platform ios --output-dir /tmp/expo-export --clear)",
+      "Bash(npx --yes expo install expo-linear-gradient expo-haptics)",
+      "Bash(npx tsc:*)",
+      "Bash(echo \"Exit: $?\")",
+      "Bash(echo \"Exit=$?\")",
+      "Read(//Users/vtharun/Downloads/stitch_turno_ev_battery_dashboard/voltflow_premium/**)",
+      "Read(//Users/vtharun/Downloads/stitch_turno_ev_battery_dashboard/**)",
+      "Bash(xargs '-I{}' sh -c 'f=$\\(basename \"$\\(dirname \"{}\"\\)\"\\); echo \"$f\"')",
+      "Bash(sips -g pixelWidth -g pixelHeight /Users/vtharun/dev/battery-app/assets/brand/turnovolt-logo.png)"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Turno",
+    "slug": "turno-battery-app",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "turno",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#0B1220"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "in.turno.battery"
+    },
+    "android": {
+      "package": "in.turno.battery"
+    },
+    "plugins": [
+      "expo-dev-client",
+      "expo-asset"
+    ],
+    "extra": {
+      "USE_MOCKS": "1",
+      "API_BASE_URL": "https://api.turno.example/v1"
+    }
+  }
+}
