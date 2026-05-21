@@ -216,6 +216,9 @@ export type BackendBatteryRaw = {
   fetStatus?: string;
   cellVoltages?: number[];
   cellTemperatures?: number[];
+  // Underscore-packed fallback (sent by the WS push payload from the SQL NOTIFY
+  // trigger, which only has access to the raw TEXT column on battery_pack_data).
+  cellTemperature?: string;
 };
 
 export function parseBackendData(
@@ -236,7 +239,13 @@ export function parseBackendData(
   const chargingAh = toNum(raw.chargingAh, 0);
   const dischargingAh = toNum(raw.dischargingAh, 0);
 
-  const cellTemps = raw.cellTemperatures ?? [];
+  // REST endpoint sends `cellTemperatures` as a parsed array. The WS push from
+  // the SQL NOTIFY trigger sends the raw underscore-packed `cellTemperature`
+  // string. Accept either; if both are present, the parsed array wins.
+  const cellTemps =
+    raw.cellTemperatures && raw.cellTemperatures.length > 0
+      ? raw.cellTemperatures
+      : splitUnderscoreNumbers(raw.cellTemperature);
 
   return {
     plantId: opts.plantId,

@@ -42,8 +42,19 @@ type Props = {
 
 type Period = 'today' | 'week' | 'month' | 'year' | 'total' | 'custom';
 
-const CHG_COLOR = '#22C55E';
-const DSCHG_COLOR = '#EF4444';
+// Light bg: vivid red/green pop. Dark navy bg: softer mint + rose with matched
+// luminance so neither bar overpowers the other or clashes with the surface.
+const CHG_COLOR_LIGHT = '#22C55E';
+const DSCHG_COLOR_LIGHT = '#EF4444';
+const CHG_COLOR_DARK = '#34D399';
+const DSCHG_COLOR_DARK = '#FB7185';
+
+function useChartColors(): { chg: string; dschg: string } {
+  const theme = useTheme();
+  return theme.mode === 'dark'
+    ? { chg: CHG_COLOR_DARK, dschg: DSCHG_COLOR_DARK }
+    : { chg: CHG_COLOR_LIGHT, dschg: DSCHG_COLOR_LIGHT };
+}
 
 /**
  * Energy Flow card — bar chart view.
@@ -62,6 +73,7 @@ export function EnergyFlowCard({
   dischargingWhToday,
 }: Props) {
   const theme = useTheme();
+  const { chg: CHG_COLOR, dschg: DSCHG_COLOR } = useChartColors();
   const [period, setPeriod] = useState<Period>('today');
   const [customRange, setCustomRange] = useState<{
     start: Date;
@@ -162,11 +174,11 @@ export function EnergyFlowCard({
         </View>
       ) : null}
 
-      {/* Summary */}
+      {/* Summary — live BMS values (pack_voltage × charging_ah / 1000 → kWh) */}
       <View style={[styles.summary, { backgroundColor: theme.colors.bg }]}>
         <SummaryTile
-          label="Total Charging"
-          value={series.totals.charging}
+          label="Energy Charged"
+          value={chargingWhToday / 1000}
           deltaPct={series.totals.chargingDeltaPct}
           accent={CHG_COLOR}
           Icon={ArrowUp}
@@ -176,8 +188,8 @@ export function EnergyFlowCard({
           style={[styles.summaryDivider, { backgroundColor: theme.colors.border }]}
         />
         <SummaryTile
-          label="Total Discharging"
-          value={series.totals.discharging}
+          label="Energy Discharged"
+          value={dischargingWhToday / 1000}
           deltaPct={series.totals.dischargingDeltaPct}
           accent={DSCHG_COLOR}
           Icon={ArrowDown}
@@ -223,6 +235,7 @@ function PeriodDropdown({
   onChange: (p: Period) => void;
 }) {
   const theme = useTheme();
+  const { chg: CHG_COLOR } = useChartColors();
   const [open, setOpen] = useState(false);
   const activeLabel =
     value === 'custom'
@@ -398,6 +411,7 @@ const PAD_BOTTOM = 40;
 
 function EnergyBarChart({ series }: { series: EnergySeries }) {
   const theme = useTheme();
+  const { chg: CHG_COLOR, dschg: DSCHG_COLOR } = useChartColors();
   const [width, setWidth] = useState(0);
 
   const geom = useMemo(() => {
