@@ -1,0 +1,46 @@
+import { BACKEND_BASE_URL } from '@/config/api';
+import { useAuthStore } from '@/store/authStore';
+
+export class BackendError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'BackendError';
+    this.status = status;
+  }
+}
+
+type BackendRequest = {
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  path: string;
+  body?: unknown;
+  token?: string | null;
+};
+
+export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
+  const token = req.token ?? useAuthStore.getState().token;
+  const res = await fetch(`${BACKEND_BASE_URL}${req.path}`, {
+    method: req.method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+  });
+
+  if (res.status === 401) {
+    void useAuthStore.getState().signOut();
+    throw new BackendError('Session expired', 401);
+  }
+  if (res.status === 204) return null;
+  if (!res.ok) {
+    let text = '';
+    try {
+      text = await res.text();
+    } catch {
+      // ignore
+    }
+    throw new BackendError(text || res.statusText, res.status);
+  }
+  return (await res.json()) as T;
+}

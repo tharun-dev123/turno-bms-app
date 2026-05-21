@@ -1,5 +1,3 @@
-import { useColorScheme } from 'react-native';
-
 import { useUiStore } from '@/store/uiStore';
 
 import { darkPalette, lightPalette, type Palette } from './colors';
@@ -33,19 +31,12 @@ const darkTheme: Theme = {
 /**
  * Resolves the active theme for the current render.
  *
- * `uiStore.themeMode` is the source of truth:
- *   - 'system' → follow OS via `useColorScheme()`
- *   - 'light' / 'dark' → pinned regardless of OS
- *
- * This keeps the theme override reactive across every consumer that calls
- * `useTheme()` without requiring a Context provider.
+ * `uiStore.themeMode` ('light' | 'dark') is the source of truth, so every
+ * consumer that calls `useTheme()` re-renders when the user flips the switch.
  */
 export function useTheme(): Theme {
-  const scheme = useColorScheme();
   const themeMode = useUiStore((s) => s.themeMode);
-  const resolved =
-    themeMode === 'system' ? (scheme === 'dark' ? 'dark' : 'light') : themeMode;
-  return resolved === 'dark' ? darkTheme : lightTheme;
+  return themeMode === 'dark' ? darkTheme : lightTheme;
 }
 
 export { lightTheme, darkTheme };

@@ -140,6 +140,18 @@ export function PhoneEntryScreen() {
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
+            <Pressable
+              onPress={() => nav.navigate('PasswordLogin')}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in with username and password"
+              style={styles.altLogin}
+              hitSlop={6}
+            >
+              <Text style={styles.altLoginText}>
+                Sign in with{' '}
+                <Text style={styles.altLoginLink}>username & password</Text>
+              </Text>
+            </Pressable>
           </View>
 
           <View style={{ flex: 1 }} />
@@ -318,6 +330,18 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginLeft: 4,
     fontWeight: '500',
+  },
+  altLogin: {
+    marginTop: 16,
+    alignSelf: 'center',
+  },
+  altLoginText: {
+    fontSize: 13,
+    color: TEXT_BODY,
+  },
+  altLoginLink: {
+    color: BRAND,
+    fontWeight: '700',
   },
   // Footer
   footer: {

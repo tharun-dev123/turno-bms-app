@@ -35,7 +35,6 @@ export type AlertCode =
   | 'SOH_MILESTONE'
   | 'OFFLINE';
 
-export type LoadDetectionCode = 'NONE' | 'CHARGER' | 'LOAD' | 'BOTH' | 'UNKNOWN';
 export type AlertSeverity = 'info' | 'warning' | 'error' | 'critical';
 
 /**
@@ -61,7 +60,6 @@ export type CustomerTelemetry = {
 
   alert: AlertCode;
   fet: { charge: boolean; discharge: boolean };
-  loadDetection: LoadDetectionCode;
 };
 
 export type Period = 'day' | 'month' | 'year' | 'lifetime';

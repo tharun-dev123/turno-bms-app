@@ -4,7 +4,6 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Monitor,
   Moon,
   Phone,
   Sun,
@@ -199,7 +198,6 @@ type ModeOption = {
 };
 
 const MODE_OPTIONS: ModeOption[] = [
-  { mode: 'system', label: 'System', icon: (c) => <Monitor size={16} color={c} strokeWidth={2.2} /> },
   { mode: 'light', label: 'Light', icon: (c) => <Sun size={16} color={c} strokeWidth={2.2} /> },
   { mode: 'dark', label: 'Dark', icon: (c) => <Moon size={16} color={c} strokeWidth={2.2} /> },
 ];
@@ -233,7 +231,7 @@ function ThemeToggleCard() {
           <Text
             style={[styles.detailValue, { color: theme.colors.textPrimary }]}
           >
-            {modeDescription(themeMode, theme.mode)}
+            {modeDescription(themeMode)}
           </Text>
         </View>
       </View>
@@ -289,10 +287,7 @@ function ThemeToggleCard() {
   );
 }
 
-function modeDescription(mode: ThemeMode, resolved: 'light' | 'dark'): string {
-  if (mode === 'system') {
-    return `Follows system · currently ${resolved === 'dark' ? 'Dark' : 'Light'}`;
-  }
+function modeDescription(mode: ThemeMode): string {
   return mode === 'dark' ? 'Dark mode' : 'Light mode';
 }
 

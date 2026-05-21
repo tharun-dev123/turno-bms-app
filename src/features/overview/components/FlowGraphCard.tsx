@@ -13,10 +13,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 import {
-  BatteryCharging,
-  Car,
+  Battery,
+  Bike,
+  Cable,
   House,
-  Radio,
+  Monitor,
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -35,31 +36,45 @@ type Props = {
 const CHG_COLOR = '#22C55E';
 const DSCHG_COLOR = '#EF4444';
 
+// Nominal system voltages used for the customer-facing readouts.
+const GRID_VOLTAGE = 230; // V AC
+const BATTERY_VOLTAGE = 48; // V DC
+const APPLIANCE_VOLTAGE = 230; // V AC
+
+// Placeholder wattage magnitudes mirroring the reference screenshot.
+// Replace with live telemetry fields when the backend exposes them.
+const GRID_W_CHG = 623;
+const BATTERY_W = 509;
+const UPS_W_DSCHG = 509;
+const HOME_W_DSCHG = 310;
+const VEHICLE_W_DSCHG = 250;
+
 // Card geometry. Heights are fixed; widths scale with available space.
-const TOP_Y = 68;
-const APP_Y = 232;
-const NODE_BIG_W = 78;
-const NODE_BIG_H = 92;
-const NODE_INV_SIZE = 52;
-const NODE_APP_W = 68;
-const NODE_APP_H = 78;
-const CANVAS_HEIGHT = 304;
+const TOP_Y = 72;
+const MID_Y = 180;
+const BOT_Y = 288;
+const NODE_BIG_W = 72;
+const NODE_BIG_H = 66;
+const NODE_INV_SIZE = 56;
+const CANVAS_HEIGHT = 380;
 const PARTICLES_PER_CONNECTOR = 3;
 
 /**
  * Animated power-flow graph for the Dashboard.
  *
- *    [Grid] ·····▶·· [Inverter] ··▶····· [Battery]
- *                        │
- *                 ┌──────┴──────┐
- *                 ▼             ▼
- *              [Home]       [EV Charger]
+ *   [Grid]                   [Battery]
+ *      \                       /
+ *       \                     /
+ *        ──── [Inverter] ─────
+ *        /         │         \
+ *       /          │          \
+ *    [UPS]      [Home]    [Vehicle]
  *
  * State-driven behaviour:
- *   CHG   → Grid→Inverter→Battery active (green particles),
- *           Apps connectors are dashed/idle.
- *   DSCHG → Battery→Inverter + Inverter→Home + Inverter→EV active (red),
- *           Grid connector is dashed/idle.
+ *   CHG   → Grid→Inv, Inv→Battery active (green particles).
+ *           Loads (UPS / Home / Vehicle) connectors stay dashed.
+ *   DSCHG → Battery→Inv (reverse), Inv→UPS, Inv→Home, Inv→Vehicle active
+ *           (red particles). Source (Grid) stays dashed.
  *   IDLE  → all connectors dashed, no particles, no node pulse.
  *
  * All animations run on the UI thread via Reanimated. Shared values are
@@ -87,8 +102,6 @@ export function FlowGraphCard({ soc, status }: Props) {
       progress.value = 0;
       return;
     }
-    // Faster sweep when discharging — matches spec ("directional feel,
-    // faster than charging").
     const duration = isDischarging ? 1500 : 2200;
     progress.value = 0;
     progress.value = withRepeat(
@@ -101,53 +114,89 @@ export function FlowGraphCard({ soc, status }: Props) {
     };
   }, [isIdle, isDischarging, progress, reduceMotionRef]);
 
-  // Compute geometry once width is known. Kept in useMemo so we don't
-  // recompute per telemetry poll.
+  // Geometry recomputed only when width changes.
   const geom = useMemo(() => {
     if (canvasW === 0) return null;
     const cx = canvasW / 2;
-    const gridX = NODE_BIG_W / 2 + 4;
-    const batteryX = canvasW - NODE_BIG_W / 2 - 4;
-    const homeX = canvasW * 0.32;
-    const evX = canvasW * 0.68;
+
+    // Top row: Grid on the left, Battery on the right.
+    const gridX = NODE_BIG_W / 2 + 6;
+    const batteryX = canvasW - NODE_BIG_W / 2 - 6;
+
+    // Bottom row: UPS, Home, Vehicle — 3 evenly-spaced positions.
+    const upsX = canvasW * 0.18;
+    const homeX = cx;
+    const vehicleX = canvasW * 0.82;
+
+    const grid: Endpoint = { x: gridX, y: TOP_Y };
+    const battery: Endpoint = { x: batteryX, y: TOP_Y };
+    const inv: Endpoint = { x: cx, y: MID_Y };
+    const ups: Endpoint = { x: upsX, y: BOT_Y };
+    const home: Endpoint = { x: homeX, y: BOT_Y };
+    const vehicle: Endpoint = { x: vehicleX, y: BOT_Y };
+
+    // Connector endpoints run between node edges so particle dots never
+    // slide under a tile.
+    const invTopEdge: Endpoint = { x: cx, y: MID_Y - NODE_INV_SIZE / 2 };
+    const invBotEdge: Endpoint = { x: cx, y: MID_Y + NODE_INV_SIZE / 2 };
+
     return {
-      gridCenter: { x: gridX, y: TOP_Y },
-      invCenter: { x: cx, y: TOP_Y },
-      batteryCenter: { x: batteryX, y: TOP_Y },
-      homeCenter: { x: homeX, y: APP_Y },
-      evCenter: { x: evX, y: APP_Y },
-      // Connector endpoints (node edges so lines don't poke into nodes).
+      grid,
+      battery,
+      inv,
+      ups,
+      home,
+      vehicle,
+
+      // Source / storage → Inverter (top two)
       gridToInv: {
-        a: { x: gridX + NODE_BIG_W / 2, y: TOP_Y },
-        b: { x: cx - NODE_INV_SIZE / 2, y: TOP_Y },
+        a: { x: grid.x + NODE_BIG_W / 2 - 4, y: grid.y + NODE_BIG_H / 2 },
+        b: { x: invTopEdge.x - 10, y: invTopEdge.y },
       },
       invToBattery: {
-        a: { x: cx + NODE_INV_SIZE / 2, y: TOP_Y },
-        b: { x: batteryX - NODE_BIG_W / 2, y: TOP_Y },
+        a: { x: invTopEdge.x + 10, y: invTopEdge.y },
+        b: { x: battery.x - NODE_BIG_W / 2 + 4, y: battery.y + NODE_BIG_H / 2 },
+      },
+
+      // Inverter → Loads (bottom three)
+      invToUps: {
+        a: { x: invBotEdge.x - 10, y: invBotEdge.y },
+        b: { x: ups.x, y: ups.y - NODE_BIG_H / 2 },
       },
       invToHome: {
-        a: { x: cx - 8, y: TOP_Y + NODE_INV_SIZE / 2 },
-        b: { x: homeX, y: APP_Y - NODE_APP_H / 2 },
+        a: { x: invBotEdge.x, y: invBotEdge.y },
+        b: { x: home.x, y: home.y - NODE_BIG_H / 2 },
       },
-      invToEv: {
-        a: { x: cx + 8, y: TOP_Y + NODE_INV_SIZE / 2 },
-        b: { x: evX, y: APP_Y - NODE_APP_H / 2 },
+      invToVehicle: {
+        a: { x: invBotEdge.x + 10, y: invBotEdge.y },
+        b: { x: vehicle.x, y: vehicle.y - NODE_BIG_H / 2 },
       },
     };
   }, [canvasW]);
 
   // ---- Connector states ----
+  //
+  //   c2 = Grid  → Inverter
+  //   c3 = Inverter ↔ Battery (reverses during discharge)
+  //   c4 = Inverter → UPS
+  //   c5 = Inverter → Home
+  //   c6 = Inverter → Vehicle
 
-  const c1Active = isCharging; // Grid → Inverter
-  const c2Active = isCharging || isDischarging; // Inverter ↔ Battery
-  const c3Active = isDischarging; // Inverter → Home
-  const c4Active = isDischarging; // Inverter → EV
-  const c1Color = CHG_COLOR;
-  const c2Color = isCharging ? CHG_COLOR : DSCHG_COLOR;
-  const c3Color = DSCHG_COLOR;
+  const c2Active = isCharging;
+  const c3Active = isCharging || isDischarging;
+  const c4Active = isDischarging;
+  const c5Active = isDischarging;
+  const c6Active = isDischarging;
+
+  const c2Color = CHG_COLOR;
+  const c3Color = isCharging ? CHG_COLOR : DSCHG_COLOR;
   const c4Color = DSCHG_COLOR;
-  // c2 particles reverse direction when discharging (Battery → Inverter).
-  const c2Reverse = isDischarging;
+  const c5Color = DSCHG_COLOR;
+  const c6Color = DSCHG_COLOR;
+
+  // When discharging, the battery is the SOURCE — particles flow
+  // Battery → Inverter (reverse of the static A→B line).
+  const c3Reverse = isDischarging;
 
   // ---- Node pulse ----
 
@@ -173,31 +222,38 @@ export function FlowGraphCard({ soc, status }: Props) {
   }, [isIdle, pulse, reduceMotionRef]);
 
   const gridPulseStyle = useNodePulse(pulse, isCharging);
-  const batteryPulseStyle = useNodePulse(pulse, isCharging || isDischarging);
-  const homePulseStyle = useNodePulse(pulse, isDischarging);
-  const evPulseStyle = useNodePulse(pulse, isDischarging);
   const invPulseStyle = useNodePulse(pulse, !isIdle);
+  const batteryPulseStyle = useNodePulse(pulse, isCharging || isDischarging);
+  const upsPulseStyle = useNodePulse(pulse, isDischarging);
+  const homePulseStyle = useNodePulse(pulse, isDischarging);
+  const vehiclePulseStyle = useNodePulse(pulse, isDischarging);
 
-  // ---- Particle shared styles ----
-  // Each particle is a Reanimated View that translates along its connector.
-  // useAnimatedStyle closes over `progress` (same component), which is the
-  // safe pattern on the UI thread.
+  // ---- Particle animated styles ----
 
-  const c1P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
-  const c1P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
-  const c1P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
+  // c2 — Grid → Inverter
+  const c2P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
+  const c2P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
+  const c2P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.gridToInv, false);
 
-  const c2P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c2Reverse);
-  const c2P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c2Reverse);
-  const c2P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c2Reverse);
+  // c3 — Inverter ↔ Battery (reverses during discharge)
+  const c3P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c3Reverse);
+  const c3P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c3Reverse);
+  const c3P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToBattery, c3Reverse);
 
-  const c3P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
-  const c3P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
-  const c3P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
+  // c4 — Inverter → UPS
+  const c4P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToUps, false);
+  const c4P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToUps, false);
+  const c4P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToUps, false);
 
-  const c4P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToEv, false);
-  const c4P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToEv, false);
-  const c4P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToEv, false);
+  // c5 — Inverter → Home
+  const c5P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
+  const c5P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
+  const c5P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToHome, false);
+
+  // c6 — Inverter → Vehicle
+  const c6P0 = useParticleStyle(progress, 0, PARTICLES_PER_CONNECTOR, geom?.invToVehicle, false);
+  const c6P1 = useParticleStyle(progress, 1, PARTICLES_PER_CONNECTOR, geom?.invToVehicle, false);
+  const c6P2 = useParticleStyle(progress, 2, PARTICLES_PER_CONNECTOR, geom?.invToVehicle, false);
 
   return (
     <Card style={styles.card}>
@@ -214,26 +270,20 @@ export function FlowGraphCard({ soc, status }: Props) {
       >
         {geom ? (
           <>
-            {/* Lines (static) */}
+            {/* Static SVG lines */}
             <Svg
               width={canvasW}
               height={CANVAS_HEIGHT}
               style={StyleSheet.absoluteFill}
             >
-              <ConnectorLine endpoints={geom.gridToInv} active={c1Active} color={c1Color} idleColor={theme.colors.borderStrong} />
-              <ConnectorLine endpoints={geom.invToBattery} active={c2Active} color={c2Color} idleColor={theme.colors.borderStrong} />
-              <ConnectorLine endpoints={geom.invToHome} active={c3Active} color={c3Color} idleColor={theme.colors.borderStrong} />
-              <ConnectorLine endpoints={geom.invToEv} active={c4Active} color={c4Color} idleColor={theme.colors.borderStrong} />
+              <ConnectorLine endpoints={geom.gridToInv} active={c2Active} color={c2Color} idleColor={theme.colors.borderStrong} />
+              <ConnectorLine endpoints={geom.invToBattery} active={c3Active} color={c3Color} idleColor={theme.colors.borderStrong} />
+              <ConnectorLine endpoints={geom.invToUps} active={c4Active} color={c4Color} idleColor={theme.colors.borderStrong} />
+              <ConnectorLine endpoints={geom.invToHome} active={c5Active} color={c5Color} idleColor={theme.colors.borderStrong} />
+              <ConnectorLine endpoints={geom.invToVehicle} active={c6Active} color={c6Color} idleColor={theme.colors.borderStrong} />
             </Svg>
 
-            {/* Particles (Reanimated views on top of the SVG) */}
-            {c1Active ? (
-              <>
-                <Particle style={c1P0} color={c1Color} />
-                <Particle style={c1P1} color={c1Color} />
-                <Particle style={c1P2} color={c1Color} />
-              </>
-            ) : null}
+            {/* Particles — Reanimated views absolutely positioned above the SVG */}
             {c2Active ? (
               <>
                 <Particle style={c2P0} color={c2Color} />
@@ -255,38 +305,102 @@ export function FlowGraphCard({ soc, status }: Props) {
                 <Particle style={c4P2} color={c4Color} />
               </>
             ) : null}
+            {c5Active ? (
+              <>
+                <Particle style={c5P0} color={c5Color} />
+                <Particle style={c5P1} color={c5Color} />
+                <Particle style={c5P2} color={c5Color} />
+              </>
+            ) : null}
+            {c6Active ? (
+              <>
+                <Particle style={c6P0} color={c6Color} />
+                <Particle style={c6P1} color={c6Color} />
+                <Particle style={c6P2} color={c6Color} />
+              </>
+            ) : null}
 
             {/* Nodes */}
             <BigNode
-              center={geom.gridCenter}
+              center={geom.grid}
               title="Grid"
-              subtitle={isCharging ? 'Active' : 'Idle'}
+              Icon={Cable}
               accent={isCharging ? CHG_COLOR : undefined}
-              Icon={Radio}
               pulseStyle={gridPulseStyle}
+              readout={{
+                wattage: isCharging ? GRID_W_CHG : 0,
+                voltage: GRID_VOLTAGE,
+                statusLabel: isCharging ? 'On grid' : 'Idle',
+                statusColor: isCharging ? CHG_COLOR : undefined,
+                accent: isCharging ? CHG_COLOR : undefined,
+              }}
             />
-            <InverterNode center={geom.invCenter} pulseStyle={invPulseStyle} active={!isIdle} accent={isCharging ? CHG_COLOR : isDischarging ? DSCHG_COLOR : undefined} />
+            <InverterNode
+              center={geom.inv}
+              pulseStyle={invPulseStyle}
+              active={!isIdle}
+              accent={
+                isCharging ? CHG_COLOR : isDischarging ? DSCHG_COLOR : undefined
+              }
+            />
             <BigNode
-              center={geom.batteryCenter}
+              center={geom.battery}
               title="Battery"
-              subtitle={`${Math.round(soc)}%`}
-              accent={isCharging ? CHG_COLOR : isDischarging ? DSCHG_COLOR : undefined}
-              Icon={BatteryCharging}
+              Icon={Battery}
+              accent={
+                isCharging ? CHG_COLOR : isDischarging ? DSCHG_COLOR : undefined
+              }
               pulseStyle={batteryPulseStyle}
+              readout={{
+                wattage: isCharging
+                  ? BATTERY_W
+                  : isDischarging
+                  ? -BATTERY_W
+                  : 0,
+                voltage: BATTERY_VOLTAGE,
+                statusLabel: `${Math.round(soc)}%`,
+                accent: isCharging
+                  ? CHG_COLOR
+                  : isDischarging
+                  ? DSCHG_COLOR
+                  : undefined,
+              }}
             />
-            <AppNode
-              center={geom.homeCenter}
+            <BigNode
+              center={geom.ups}
+              title="UPS"
+              Icon={Monitor}
+              accent={isDischarging ? DSCHG_COLOR : undefined}
+              pulseStyle={upsPulseStyle}
+              readout={{
+                wattage: isDischarging ? UPS_W_DSCHG : 0,
+                voltage: APPLIANCE_VOLTAGE,
+                accent: isDischarging ? DSCHG_COLOR : undefined,
+              }}
+            />
+            <BigNode
+              center={geom.home}
               title="Home"
-              active={isDischarging}
               Icon={House}
+              accent={isDischarging ? DSCHG_COLOR : undefined}
               pulseStyle={homePulseStyle}
+              readout={{
+                wattage: isDischarging ? HOME_W_DSCHG : 0,
+                voltage: APPLIANCE_VOLTAGE,
+                accent: isDischarging ? DSCHG_COLOR : undefined,
+              }}
             />
-            <AppNode
-              center={geom.evCenter}
-              title="EV Charger"
-              active={isDischarging}
-              Icon={Car}
-              pulseStyle={evPulseStyle}
+            <BigNode
+              center={geom.vehicle}
+              title="Vehicle"
+              Icon={Bike}
+              accent={isDischarging ? DSCHG_COLOR : undefined}
+              pulseStyle={vehiclePulseStyle}
+              readout={{
+                wattage: isDischarging ? VEHICLE_W_DSCHG : 0,
+                voltage: APPLIANCE_VOLTAGE,
+                accent: isDischarging ? DSCHG_COLOR : undefined,
+              }}
             />
           </>
         ) : null}
@@ -301,10 +415,9 @@ type Endpoint = { x: number; y: number };
 type Endpoints = { a: Endpoint; b: Endpoint };
 
 /**
- * Returns an animated style that positions a particle along the connector,
- * reading the `progress` shared value. Phase offset = index/count so
- * particles stagger evenly. Opacity fades in at the start and out at the end
- * to hide the wrap discontinuity.
+ * Animated style that positions a particle along the connector. Reads the
+ * `progress` shared value (created in the same component, so the worklet
+ * captures it safely on the UI thread).
  */
 function useParticleStyle(
   progress: SharedValue<number>,
@@ -326,20 +439,16 @@ function useParticleStyle(
       'clamp',
     );
     return {
-      transform: [{ translateX: x - PARTICLE_RADIUS }, { translateY: y - PARTICLE_RADIUS }],
+      transform: [
+        { translateX: x - PARTICLE_RADIUS },
+        { translateY: y - PARTICLE_RADIUS },
+      ],
       opacity: fade,
     };
   });
 }
 
-/**
- * Subtle 1.00 → 1.05 → 1.00 scale pulse on active nodes, driven by a shared
- * 0→1→0 phase value.
- */
-function useNodePulse(
-  pulse: SharedValue<number>,
-  active: boolean,
-) {
+function useNodePulse(pulse: SharedValue<number>, active: boolean) {
   return useAnimatedStyle(() => {
     if (!active) return { transform: [{ scale: 1 }] };
     const s = 1 + pulse.value * 0.04;
@@ -347,7 +456,6 @@ function useNodePulse(
   });
 }
 
-/** Cached reduce-motion flag — avoids per-effect async look-up races. */
 function useReduceMotion() {
   const ref = useMemo(() => ({ current: false }), []);
   useEffect(() => {
@@ -391,7 +499,7 @@ function ConnectorLine({
       stroke={active ? softColor(color, 0.5) : idleColor}
       strokeOpacity={active ? 0.9 : 0.6}
       strokeWidth={active ? 1.6 : 1.2}
-      strokeDasharray={active ? [3, 6] : [4, 6]}
+      strokeDasharray={active ? undefined : [3, 6]}
       strokeLinecap="round"
     />
   );
@@ -411,10 +519,7 @@ function Particle({
       pointerEvents="none"
       style={[
         styles.particle,
-        {
-          backgroundColor: color,
-          shadowColor: color,
-        },
+        { backgroundColor: color, shadowColor: color },
         style,
       ]}
     />
@@ -426,66 +531,93 @@ function StateBadge({ status }: { status: BatteryStatus }) {
   const isCharging = status === 'CHG';
   const isDischarging = status === 'DSCHG';
 
-  const { bg, fg, label, Icon } = isCharging
-    ? { bg: softColor(CHG_COLOR, 0.12), fg: CHG_COLOR, label: 'CHARGING', Icon: Zap }
+  const { bg, fg, label } = isCharging
+    ? { bg: softColor(CHG_COLOR, 0.12), fg: CHG_COLOR, label: 'CHARGING' }
     : isDischarging
-    ? { bg: softColor(DSCHG_COLOR, 0.12), fg: DSCHG_COLOR, label: 'DISCHARGING', Icon: Zap }
+    ? { bg: softColor(DSCHG_COLOR, 0.12), fg: DSCHG_COLOR, label: 'DISCHARGING' }
     : {
         bg: theme.colors.border,
         fg: theme.colors.textSecondary,
         label: 'IDLE',
-        Icon: Zap,
       };
 
   return (
     <View style={[styles.badge, { backgroundColor: bg }]}>
-      <Icon size={12} color={fg} fill={fg} strokeWidth={0} />
+      <Zap size={12} color={fg} fill={fg} strokeWidth={0} />
       <Text style={[styles.badgeText, { color: fg }]}>{label}</Text>
     </View>
   );
 }
 
+type NodeReadout = {
+  wattage: number;
+  voltage: number;
+  statusLabel?: string;
+  statusColor?: string;
+  accent?: string;
+};
+
 function BigNode({
   center,
   title,
-  subtitle,
   accent,
   Icon,
   pulseStyle,
+  readout,
 }: {
   center: Endpoint;
   title: string;
-  subtitle: string;
   accent?: string;
   Icon: LucideIcon;
   pulseStyle: ReturnType<typeof useAnimatedStyle>;
+  readout: NodeReadout;
 }) {
   const theme = useTheme();
   const borderColor = accent ?? theme.colors.border;
-  const subtitleColor = accent ?? theme.colors.textMuted;
   return (
-    <Animated.View
-      style={[
-        styles.bigNode,
-        {
-          left: center.x - NODE_BIG_W / 2,
-          top: center.y - NODE_BIG_H / 2,
-          backgroundColor: theme.colors.surfaceElevated,
-          borderColor,
-        },
-        pulseStyle,
-      ]}
-    >
-      <View style={[styles.bigIconTile, { backgroundColor: accent ? softColor(accent, 0.12) : theme.colors.bg }]}>
-        <Icon size={22} color={accent ?? theme.colors.textSecondary} strokeWidth={2} />
-      </View>
-      <Text style={[styles.bigTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-        {title}
-      </Text>
-      <Text style={[styles.bigSubtitle, { color: subtitleColor }]} numberOfLines={1}>
-        {subtitle}
-      </Text>
-    </Animated.View>
+    <>
+      <Animated.View
+        style={[
+          styles.bigNode,
+          {
+            left: center.x - NODE_BIG_W / 2,
+            top: center.y - NODE_BIG_H / 2,
+            backgroundColor: theme.colors.surfaceElevated,
+            borderColor,
+          },
+          pulseStyle,
+        ]}
+      >
+        <View
+          style={[
+            styles.bigIconTile,
+            {
+              backgroundColor: accent
+                ? softColor(accent, 0.12)
+                : theme.colors.bg,
+            },
+          ]}
+        >
+          <Icon
+            size={20}
+            color={accent ?? theme.colors.textSecondary}
+            strokeWidth={2}
+          />
+        </View>
+        <Text
+          style={[styles.bigTitle, { color: theme.colors.textPrimary }]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+      </Animated.View>
+
+      <NodeReadoutBlock
+        center={{ x: center.x, y: center.y + NODE_BIG_H / 2 + 4 }}
+        width={NODE_BIG_W + 28}
+        readout={readout}
+      />
+    </>
   );
 }
 
@@ -515,64 +647,71 @@ function InverterNode({
       ]}
     >
       <View style={[styles.invGlyph, { borderColor: theme.colors.textSecondary }]} />
-      <Text style={[styles.invLabel, { color: theme.colors.textMuted }]}>Inverter</Text>
+      <Text style={[styles.invLabel, { color: theme.colors.textMuted }]}>
+        Inverter
+      </Text>
     </Animated.View>
   );
 }
 
-function AppNode({
+function NodeReadoutBlock({
   center,
-  title,
-  Icon,
-  active,
-  pulseStyle,
+  width,
+  readout,
 }: {
   center: Endpoint;
-  title: string;
-  Icon: LucideIcon;
-  active: boolean;
-  pulseStyle: ReturnType<typeof useAnimatedStyle>;
+  width: number;
+  readout: NodeReadout;
 }) {
   const theme = useTheme();
-  const accent = active ? DSCHG_COLOR : undefined;
+  const wattageColor = readout.accent ?? theme.colors.textPrimary;
+  const formatted = formatWattage(readout.wattage);
   return (
-    <Animated.View
+    <View
+      pointerEvents="none"
       style={[
-        styles.appNode,
+        styles.readoutBlock,
         {
-          left: center.x - NODE_APP_W / 2,
-          top: center.y - NODE_APP_H / 2,
-          backgroundColor: theme.colors.surfaceElevated,
-          borderColor: accent ?? theme.colors.border,
+          left: center.x - width / 2,
+          top: center.y,
+          width,
         },
-        pulseStyle,
       ]}
     >
-      <Icon size={18} color={accent ?? theme.colors.textSecondary} strokeWidth={2} />
+      <Text
+        style={[styles.readoutWatts, { color: wattageColor }]}
+        numberOfLines={1}
+      >
+        {formatted}
+      </Text>
       <Text
         style={[
-          styles.appTitle,
-          { color: theme.colors.textPrimary },
+          styles.readoutMeta,
+          { color: readout.statusColor ?? theme.colors.textMuted },
         ]}
         numberOfLines={1}
       >
-        {title}
+        {readout.statusLabel ?? `${readout.voltage} V`}
       </Text>
-      <Text
-        style={[
-          styles.appSub,
-          { color: accent ?? theme.colors.textMuted },
-        ]}
-      >
-        {active ? 'Active' : '—'}
-      </Text>
-    </Animated.View>
+    </View>
   );
+}
+
+function formatWattage(w: number): string {
+  if (!Number.isFinite(w)) return '—';
+  const abs = Math.abs(w);
+  const str =
+    abs < 10
+      ? abs.toFixed(2)
+      : abs < 1000
+      ? Math.round(abs).toString()
+      : (abs / 1000).toFixed(2) + 'k';
+  const sign = w < 0 ? '-' : '';
+  return `${sign}${str} W`;
 }
 
 // ---------- Helpers ----------
 
-/** `#RRGGBB` → `rgba(r,g,b,alpha)`. Used for soft accents. */
 function softColor(hex: string, alpha: number): string {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
   const r = parseInt(hex.slice(1, 3), 16);
@@ -624,24 +763,20 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.25,
     alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-    gap: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 4,
+    gap: 3,
   },
   bigIconTile: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bigTitle: {
-    fontSize: 12.5,
+    fontSize: 11,
     fontWeight: '800',
-  },
-  bigSubtitle: {
-    fontSize: 12,
-    fontWeight: '700',
   },
 
   invNode: {
@@ -666,25 +801,20 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
 
-  appNode: {
+  readoutBlock: {
     position: 'absolute',
-    width: NODE_APP_W,
-    height: NODE_APP_H,
-    borderRadius: 12,
-    borderWidth: 1.25,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
     gap: 2,
   },
-  appTitle: {
-    fontSize: 11.5,
+  readoutWatts: {
+    fontSize: 12.5,
     fontWeight: '800',
-    marginTop: 4,
+    letterSpacing: -0.1,
   },
-  appSub: {
-    fontSize: 10,
+  readoutMeta: {
+    fontSize: 10.5,
     fontWeight: '700',
+    letterSpacing: 0.2,
   },
 
   particle: {

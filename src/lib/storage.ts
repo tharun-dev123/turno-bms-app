@@ -33,6 +33,8 @@ export const storage = {
 export const STORAGE_KEYS = {
   authToken: 'turno.auth.token',
   currentUser: 'turno.auth.user',
+  authRole: 'turno.auth.role',
+  authUuid: 'turno.auth.uuid',
   currentPlantId: 'turno.plant.current',
   onboardingDone: 'turno.onboarding.done',
   themeMode: 'turno.ui.themeMode',

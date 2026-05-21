@@ -81,26 +81,26 @@ export const lightPalette: Palette = {
 };
 
 export const darkPalette: Palette = {
-  bg: '#07120E',
-  surface: '#0F1E17',
-  surfaceElevated: '#142A20',
-  border: '#1F3A2B',
-  borderStrong: '#2F4F3D',
-  textPrimary: '#ECF4EF',
-  textSecondary: '#B8C7BF',
-  textMuted: '#7B8F84',
+  bg: '#051424',
+  surface: '#0A2036',
+  surfaceElevated: '#112C48',
+  border: '#1A3550',
+  borderStrong: '#284664',
+  textPrimary: '#EAF2FB',
+  textSecondary: '#A8C0D6',
+  textMuted: '#6E869F',
   textOnBrand: '#FFFFFF',
 
   brand: '#22C891',
   brandDark: '#0FA874',
-  brandSoft: '#0F2921',
-  brandGradientFrom: '#0FA874',
-  brandGradientTo: '#094932',
+  brandSoft: '#0E3331',
+  brandGradientFrom: '#14B880',
+  brandGradientTo: '#06513A',
 
   positive: '#2BCB8B',
-  positiveSoft: '#0F2921',
+  positiveSoft: '#0E3331',
   info: '#6A92FF',
-  infoSoft: '#17244C',
+  infoSoft: '#11244C',
   warning: '#F7B84B',
   warningSoft: '#3A2A10',
   danger: '#F25C73',
@@ -110,10 +110,10 @@ export const darkPalette: Palette = {
   socMid: '#F7B84B',
   socGood: '#2BCB8B',
 
-  inputBg: '#0F1E17',
-  inputBgFocus: '#142A20',
+  inputBg: '#0A2036',
+  inputBgFocus: '#112C48',
   inputBorder: 'transparent',
   inputBorderFocus: '#22C891',
 
-  overlay: 'rgba(0, 0, 0, 0.65)',
+  overlay: 'rgba(0, 4, 10, 0.7)',
 };

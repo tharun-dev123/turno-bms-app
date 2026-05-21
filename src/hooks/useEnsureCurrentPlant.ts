@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { usePlantStore } from '@/store/plantStore';
 
-import { usePlants } from './useCurrentPlant';
+import { useDevices } from './useBackendDevices';
 
 /**
  * Guarantees a selected plant for the authenticated flow.
@@ -13,7 +13,7 @@ import { usePlants } from './useCurrentPlant';
  * screen can assume `useCurrentPlant()` returns a real plant.
  */
 export function useEnsureCurrentPlant(): void {
-  const { plants } = usePlants();
+  const { plants } = useDevices();
   const currentId = usePlantStore((s) => s.currentPlantId);
   const setCurrent = usePlantStore((s) => s.setCurrentPlantId);
 

@@ -2,11 +2,11 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Battery, LayoutDashboard, User } from 'lucide-react-native';
 
 import { DashboardScreen } from '@/features/dashboard/screens/DashboardScreen';
-import { DeviceScreen } from '@/features/device/screens/DeviceScreen';
 import { ProfileTabScreen } from '@/features/profile/screens/ProfileTabScreen';
 import { useEnsureCurrentPlant } from '@/hooks/useEnsureCurrentPlant';
 import { useTheme } from '@/theme';
 
+import { DeviceStackNavigator } from './DeviceStackNavigator';
 import type { MainTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -54,7 +54,7 @@ export function MainTabNavigator() {
       />
       <Tab.Screen
         name="Device"
-        component={DeviceScreen}
+        component={DeviceStackNavigator}
         options={{
           tabBarIcon: ({ color, size }) => <Battery size={size} color={color} />,
         }}

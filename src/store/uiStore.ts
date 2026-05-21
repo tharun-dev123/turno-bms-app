@@ -5,13 +5,11 @@ import { STORAGE_KEYS, storage } from '@/lib/storage';
 /**
  * User-level UI preferences.
  *
- * `themeMode` controls appearance:
- *   - 'system' follows the OS setting (default for new installs)
- *   - 'light' / 'dark' pin the theme regardless of OS
+ * `themeMode` controls appearance — 'light' / 'dark' pin the theme.
  *
  * Persisted via the same AsyncStorage wrapper used by auth/plant stores.
  */
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 
 export type UiState = {
   themeMode: ThemeMode;
@@ -22,13 +20,13 @@ export type UiState = {
 };
 
 export const useUiStore = create<UiState>((set) => ({
-  themeMode: 'system',
+  themeMode: 'light',
   hydrated: false,
 
   async hydrate() {
     const stored = await storage.get<ThemeMode>(STORAGE_KEYS.themeMode);
     set({
-      themeMode: isThemeMode(stored) ? stored : 'system',
+      themeMode: isThemeMode(stored) ? stored : 'light',
       hydrated: true,
     });
   },
@@ -40,5 +38,5 @@ export const useUiStore = create<UiState>((set) => ({
 }));
 
 function isThemeMode(value: unknown): value is ThemeMode {
-  return value === 'system' || value === 'light' || value === 'dark';
+  return value === 'light' || value === 'dark';
 }

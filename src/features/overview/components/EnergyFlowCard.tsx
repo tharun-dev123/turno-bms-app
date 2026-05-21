@@ -1,45 +1,61 @@
 import { useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
+  TouchableWithoutFeedback,
   View,
 } from 'react-native';
 import Svg, {
   Defs,
   LinearGradient,
   Line,
-  Path,
+  Rect,
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
-import { ArrowDown, ArrowUp } from 'lucide-react-native';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarRange,
+  Check,
+  ChevronDown,
+} from 'lucide-react-native';
+import {
+  addDays,
+  differenceInCalendarDays,
+  endOfWeek,
+  format,
+  startOfWeek,
+  subWeeks,
+} from 'date-fns';
 
 import { Card } from '@/components/Card';
+import { DateRangeCalendar } from '@/components/DateRangeCalendar';
 import { useTheme } from '@/theme';
 
 type Props = {
-  /** Live "today" charging Wh from telemetry — drives the Today scenario. */
   chargingWhToday: number;
-  /** Live "today" discharging Wh from telemetry. */
   dischargingWhToday: number;
 };
 
-type Period = 'today' | 'yesterday' | 'month' | 'year' | 'total';
+type Period = 'today' | 'week' | 'month' | 'year' | 'total' | 'custom';
 
 const CHG_COLOR = '#22C55E';
 const DSCHG_COLOR = '#EF4444';
 
 /**
- * Energy Flow card — replaces the simple Charging/Discharging tiles with a
- * rich timeseries view. Top: period selector (Today / Yesterday / Last Month
- * / Last Year / Total). Middle: total charging + discharging tiles with
- * period-over-period delta. Bottom: line+area chart showing charging above
- * zero and discharging below, both smoothly interpolated.
+ * Energy Flow card — bar chart view.
  *
- * All data is derived from the live "today" Wh totals — other periods are
- * plausible extrapolations so the card demos cleanly without a backend.
+ *   Period selector: Today · Yesterday · Last Month · Last Year · [Custom]
+ *   Summary tiles:   Total Charging / Total Discharging + period-over-period delta
+ *   Chart:           Divergent bars — green above zero (charging),
+ *                                    red below zero (discharging)
+ *                    Labeled Y axis (kWh) and X axis (period-dependent).
+ *
+ * The Custom period opens a calendar range picker (`DateRangeCalendar`).
+ * Selected range is shown inline and its bars are bucketed by day.
  */
 export function EnergyFlowCard({
   chargingWhToday,
@@ -47,6 +63,11 @@ export function EnergyFlowCard({
 }: Props) {
   const theme = useTheme();
   const [period, setPeriod] = useState<Period>('today');
+  const [customRange, setCustomRange] = useState<{
+    start: Date;
+    end: Date;
+  } | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
 
   const series = useMemo(
     () =>
@@ -54,13 +75,29 @@ export function EnergyFlowCard({
         period,
         Math.max(1, chargingWhToday / 1000),
         Math.max(1, dischargingWhToday / 1000),
+        customRange,
       ),
-    [period, chargingWhToday, dischargingWhToday],
+    [period, chargingWhToday, dischargingWhToday, customRange],
   );
+
+  const onPickPeriod = (next: Period) => {
+    if (next === 'custom') {
+      setCalendarOpen(true);
+      return;
+    }
+    setPeriod(next);
+  };
+
+  const onApplyCustom = (r: { start: Date; end: Date }) => {
+    setCustomRange(r);
+    setPeriod('custom');
+  };
+
+  const customActive = period === 'custom' && !!customRange;
 
   return (
     <Card style={styles.card}>
-      {/* Header */}
+      {/* Header: title + subtitle on left, actions row below */}
       <View style={styles.headerBlock}>
         <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
           Energy Flow
@@ -70,10 +107,62 @@ export function EnergyFlowCard({
         </Text>
       </View>
 
-      {/* Period selector */}
-      <PeriodSelector value={period} onChange={setPeriod} />
+      {/* Actions: [calendar button · left]   [dropdown · right] */}
+      <View style={styles.actionsRow}>
+        <Pressable
+          onPress={() => setCalendarOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Select custom date range"
+          style={({ pressed }) => [
+            styles.calendarBtn,
+            {
+              backgroundColor: customActive
+                ? softColor(CHG_COLOR, 0.14)
+                : theme.colors.bg,
+              borderColor: customActive ? CHG_COLOR : theme.colors.border,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <CalendarRange
+            size={16}
+            color={customActive ? CHG_COLOR : theme.colors.textPrimary}
+            strokeWidth={2.2}
+          />
+        </Pressable>
 
-      {/* Summary tiles */}
+        <PeriodDropdown value={period} onChange={onPickPeriod} />
+      </View>
+
+      {period === 'custom' && customRange ? (
+        <View
+          style={[
+            styles.customChip,
+            { backgroundColor: theme.colors.bg, borderColor: theme.colors.border },
+          ]}
+        >
+          <CalendarRange size={14} color={theme.colors.brand} />
+          <Text
+            style={[styles.customChipText, { color: theme.colors.textPrimary }]}
+            numberOfLines={1}
+          >
+            {format(customRange.start, 'MMM d, yyyy')} –{' '}
+            {format(customRange.end, 'MMM d, yyyy')}
+          </Text>
+          <Pressable
+            onPress={() => setCalendarOpen(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Change date range"
+          >
+            <Text style={[styles.customChipAction, { color: theme.colors.brand }]}>
+              Change
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {/* Summary */}
       <View style={[styles.summary, { backgroundColor: theme.colors.bg }]}>
         <SummaryTile
           label="Total Charging"
@@ -83,7 +172,9 @@ export function EnergyFlowCard({
           Icon={ArrowUp}
           comparisonLabel={series.totals.comparisonLabel}
         />
-        <View style={[styles.summaryDivider, { backgroundColor: theme.colors.border }]} />
+        <View
+          style={[styles.summaryDivider, { backgroundColor: theme.colors.border }]}
+        />
         <SummaryTile
           label="Total Discharging"
           value={series.totals.discharging}
@@ -95,22 +186,36 @@ export function EnergyFlowCard({
       </View>
 
       {/* Chart */}
-      <EnergyChart series={series} />
+      <EnergyBarChart series={series} />
+
+      {/* Calendar modal */}
+      <DateRangeCalendar
+        visible={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        onApply={onApplyCustom}
+        initial={customRange}
+      />
     </Card>
   );
 }
 
-// ---------- Period selector ----------
+// ---------- Period dropdown ----------
 
+/**
+ * Five canonical options. "Custom" is not part of this list — it is driven
+ * separately by the calendar button on the left of the actions row. When
+ * the user applies a custom range, `period` flips to `'custom'` internally
+ * and the dropdown shows "Custom" as its label.
+ */
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'today', label: 'Today' },
-  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'week', label: 'Last Week' },
   { key: 'month', label: 'Last Month' },
   { key: 'year', label: 'Last Year' },
   { key: 'total', label: 'Total' },
 ];
 
-function PeriodSelector({
+function PeriodDropdown({
   value,
   onChange,
 }: {
@@ -118,49 +223,103 @@ function PeriodSelector({
   onChange: (p: Period) => void;
 }) {
   const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const activeLabel =
+    value === 'custom'
+      ? 'Custom'
+      : PERIODS.find((p) => p.key === value)?.label ?? 'Today';
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.selectorRow}
-    >
-      <View
-        style={[
-          styles.selectorTrack,
-          { backgroundColor: theme.colors.bg, borderColor: theme.colors.border },
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel="Select period"
+        style={({ pressed }) => [
+          styles.dropdownTrigger,
+          {
+            backgroundColor: theme.colors.bg,
+            borderColor: theme.colors.border,
+            opacity: pressed ? 0.9 : 1,
+          },
         ]}
       >
-        {PERIODS.map((p) => {
-          const selected = p.key === value;
-          return (
-            <Pressable
-              key={p.key}
-              onPress={() => onChange(p.key)}
-              style={({ pressed }) => [
-                styles.selectorItem,
-                selected && {
-                  backgroundColor: softColor(CHG_COLOR, 0.14),
-                  borderColor: CHG_COLOR,
-                },
-                pressed && { opacity: 0.9 },
-              ]}
-            >
-              <Text
+        <Text
+          style={[styles.dropdownTriggerText, { color: theme.colors.textPrimary }]}
+          numberOfLines={1}
+        >
+          {activeLabel}
+        </Text>
+        <ChevronDown size={16} color={theme.colors.textSecondary} strokeWidth={2.4} />
+      </Pressable>
+
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setOpen(false)}>
+          <View style={styles.dropdownBackdrop}>
+            <TouchableWithoutFeedback onPress={() => null}>
+              <View
                 style={[
-                  styles.selectorText,
+                  styles.dropdownMenu,
                   {
-                    color: selected ? CHG_COLOR : theme.colors.textSecondary,
-                    fontWeight: selected ? '800' : '600',
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.border,
                   },
                 ]}
               >
-                {p.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </ScrollView>
+                <Text
+                  style={[
+                    styles.dropdownMenuLabel,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  SELECT PERIOD
+                </Text>
+                {PERIODS.map((p) => {
+                  const selected = p.key === value;
+                  return (
+                    <Pressable
+                      key={p.key}
+                      onPress={() => {
+                        onChange(p.key);
+                        setOpen(false);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.dropdownItem,
+                        pressed && { backgroundColor: theme.colors.bg },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          {
+                            color: selected
+                              ? CHG_COLOR
+                              : theme.colors.textPrimary,
+                            fontWeight: selected ? '800' : '500',
+                          },
+                        ]}
+                      >
+                        {p.label}
+                      </Text>
+                      {selected ? (
+                        <Check size={16} color={CHG_COLOR} strokeWidth={2.6} />
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </>
   );
 }
 
@@ -209,22 +368,18 @@ function SummaryTile({
           >
             {formatNumber(value)}
           </Text>
-          <Text
-            style={[styles.summaryUnit, { color: theme.colors.textSecondary }]}
-          >
+          <Text style={[styles.summaryUnit, { color: theme.colors.textSecondary }]}>
             kWh
           </Text>
         </View>
         <View style={styles.summaryDeltaRow}>
-          <DeltaIcon
-            size={11}
-            color={accent}
-            strokeWidth={2.8}
-          />
+          <DeltaIcon size={11} color={accent} strokeWidth={2.8} />
           <Text style={[styles.summaryDelta, { color: accent }]}>
             {Math.abs(deltaPct).toFixed(1)}%
           </Text>
-          <Text style={[styles.summaryDeltaHint, { color: theme.colors.textMuted }]}>
+          <Text
+            style={[styles.summaryDeltaHint, { color: theme.colors.textMuted }]}
+          >
             {comparisonLabel}
           </Text>
         </View>
@@ -233,16 +388,15 @@ function SummaryTile({
   );
 }
 
-// ---------- Chart ----------
+// ---------- Bar chart ----------
 
-const CHART_H = 200;
-const PAD_LEFT = 36;
-const PAD_RIGHT = 12;
+const CHART_H = 220;
+const PAD_LEFT = 40;
+const PAD_RIGHT = 10;
 const PAD_TOP = 16;
-const PAD_BOTTOM = 28;
-const Y_GRID_STEPS = [60, 40, 20, 0, -20, -40, -60];
+const PAD_BOTTOM = 40;
 
-function EnergyChart({ series }: { series: EnergySeries }) {
+function EnergyBarChart({ series }: { series: EnergySeries }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
 
@@ -254,14 +408,37 @@ function EnergyChart({ series }: { series: EnergySeries }) {
     const yMin = -series.yMax;
     const xCount = series.points.length;
 
-    const x = (i: number) =>
-      PAD_LEFT + (i / Math.max(1, xCount - 1)) * innerW;
+    const bandW = innerW / Math.max(1, xCount);
+    const gap = Math.min(6, Math.max(2, bandW * 0.2));
+    const barW = Math.max(3, bandW - gap);
+
     const y = (v: number) =>
       PAD_TOP + (1 - (v - yMin) / (yMax - yMin)) * innerH;
+    const x = (i: number) => PAD_LEFT + bandW * i + bandW / 2;
 
-    const chargingPts = series.points.map((p, i) => ({ x: x(i), y: y(p.charging) }));
-    const dischargingPts = series.points.map((p, i) => ({ x: x(i), y: y(-p.discharging) }));
     const zeroY = y(0);
+
+    const bars = series.points.map((p, i) => {
+      const chargingTop = y(p.charging);
+      const dischargingBottom = y(-p.discharging);
+      return {
+        i,
+        cx: x(i),
+        chargingY: chargingTop,
+        chargingH: Math.max(0, zeroY - chargingTop),
+        dischargingY: zeroY,
+        dischargingH: Math.max(0, dischargingBottom - zeroY),
+      };
+    });
+
+    // Choose Y ticks: ±yMax, ±yMax/2, 0 — tidy and spaced.
+    const yTickValues: number[] = [yMax, yMax / 2, 0, -yMax / 2, -yMax].map(
+      (v) => Math.round(v),
+    );
+
+    // X tick stride — show ~6 labels evenly distributed.
+    const maxLabels = 6;
+    const stride = Math.max(1, Math.ceil(xCount / maxLabels));
 
     return {
       innerW,
@@ -269,12 +446,12 @@ function EnergyChart({ series }: { series: EnergySeries }) {
       yMax,
       yMin,
       zeroY,
-      chargingPath: catmullRomPath(chargingPts),
-      chargingArea: areaPath(chargingPts, zeroY),
-      dischargingPath: catmullRomPath(dischargingPts),
-      dischargingArea: areaPath(dischargingPts, zeroY),
+      bars,
+      barW,
       x,
       y,
+      yTickValues,
+      stride,
     };
   }, [series, width]);
 
@@ -286,8 +463,8 @@ function EnergyChart({ series }: { series: EnergySeries }) {
           Energy (kWh)
         </Text>
         <View style={styles.legendItems}>
-          <LegendDot color={CHG_COLOR} label="Charging (kWh)" />
-          <LegendDot color={DSCHG_COLOR} label="Discharging (kWh)" />
+          <LegendDot color={CHG_COLOR} label="Charging" />
+          <LegendDot color={DSCHG_COLOR} label="Discharging" />
         </View>
       </View>
 
@@ -298,20 +475,18 @@ function EnergyChart({ series }: { series: EnergySeries }) {
         {geom && width > 0 ? (
           <Svg width={width} height={CHART_H}>
             <Defs>
-              <LinearGradient id="chgFill" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={CHG_COLOR} stopOpacity={0.3} />
-                <Stop offset="1" stopColor={CHG_COLOR} stopOpacity={0} />
+              <LinearGradient id="chgBar" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={CHG_COLOR} stopOpacity={1} />
+                <Stop offset="1" stopColor={CHG_COLOR} stopOpacity={0.72} />
               </LinearGradient>
-              <LinearGradient id="dschgFill" x1="0" y1="1" x2="0" y2="0">
-                <Stop offset="0" stopColor={DSCHG_COLOR} stopOpacity={0.3} />
-                <Stop offset="1" stopColor={DSCHG_COLOR} stopOpacity={0} />
+              <LinearGradient id="dschgBar" x1="0" y1="1" x2="0" y2="0">
+                <Stop offset="0" stopColor={DSCHG_COLOR} stopOpacity={1} />
+                <Stop offset="1" stopColor={DSCHG_COLOR} stopOpacity={0.72} />
               </LinearGradient>
             </Defs>
 
-            {/* Y grid lines + labels */}
-            {Y_GRID_STEPS.filter(
-              (v) => v <= geom.yMax && v >= geom.yMin,
-            ).map((v) => {
+            {/* Y gridlines + labels */}
+            {geom.yTickValues.map((v) => {
               const yy = geom.y(v);
               const isZero = v === 0;
               return (
@@ -320,51 +495,81 @@ function EnergyChart({ series }: { series: EnergySeries }) {
                   v={v}
                   yy={yy}
                   widthRight={width - PAD_RIGHT}
-                  color={
-                    isZero ? theme.colors.textMuted : theme.colors.border
-                  }
-                  opacity={isZero ? 0.6 : 0.4}
+                  color={isZero ? theme.colors.textMuted : theme.colors.border}
+                  opacity={isZero ? 0.7 : 0.4}
                   dash={isZero ? undefined : [3, 4]}
                   labelColor={theme.colors.textMuted}
                 />
               );
             })}
 
-            {/* Charging area + line */}
-            <Path d={geom.chargingArea} fill="url(#chgFill)" />
-            <Path
-              d={geom.chargingPath}
-              stroke={CHG_COLOR}
-              strokeWidth={2.2}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            {/* Bars */}
+            {geom.bars.flatMap((b) => {
+              const out = [];
+              if (b.chargingH > 0.5) {
+                out.push(
+                  <Rect
+                    key={`c-${b.i}`}
+                    x={b.cx - geom.barW / 2}
+                    y={b.chargingY}
+                    width={geom.barW}
+                    height={b.chargingH}
+                    rx={3}
+                    ry={3}
+                    fill="url(#chgBar)"
+                  />,
+                );
+              }
+              if (b.dischargingH > 0.5) {
+                out.push(
+                  <Rect
+                    key={`d-${b.i}`}
+                    x={b.cx - geom.barW / 2}
+                    y={b.dischargingY}
+                    width={geom.barW}
+                    height={b.dischargingH}
+                    rx={3}
+                    ry={3}
+                    fill="url(#dschgBar)"
+                  />,
+                );
+              }
+              return out;
+            })}
 
-            {/* Discharging area + line */}
-            <Path d={geom.dischargingArea} fill="url(#dschgFill)" />
-            <Path
-              d={geom.dischargingPath}
-              stroke={DSCHG_COLOR}
-              strokeWidth={2.2}
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            {/* X axis labels */}
+            {series.points.map((p, i) => {
+              if (i % geom.stride !== 0 && i !== series.points.length - 1) {
+                return null;
+              }
+              return (
+                <SvgText
+                  key={`x-${i}`}
+                  x={geom.x(i)}
+                  y={CHART_H - 18}
+                  fontSize={10}
+                  fontWeight="700"
+                  fill={theme.colors.textMuted}
+                  textAnchor="middle"
+                >
+                  {p.t}
+                </SvgText>
+              );
+            })}
+
+            {/* X axis title */}
+            <SvgText
+              x={PAD_LEFT + geom.innerW / 2}
+              y={CHART_H - 4}
+              fontSize={10}
+              fontWeight="700"
+              fill={theme.colors.textMuted}
+              textAnchor="middle"
+            >
+              {series.xAxisLabel}
+            </SvgText>
           </Svg>
         ) : null}
-      </View>
-
-      {/* X axis ticks */}
-      <View style={styles.xAxisRow}>
-        {series.xTicks.map((t, i) => (
-          <Text
-            key={`${i}-${t}`}
-            style={[styles.xTick, { color: theme.colors.textMuted }]}
-          >
-            {t}
-          </Text>
-        ))}
       </View>
     </View>
   );
@@ -425,17 +630,17 @@ function LegendDot({ color, label }: { color: string; label: string }) {
   );
 }
 
-// ---------- Data generation ----------
+// ---------- Series generation ----------
 
 export type EnergyPoint = {
-  t: string; // x-tick label
-  charging: number; // kWh, always positive
-  discharging: number; // kWh, always positive (rendered as negative)
+  t: string;
+  charging: number;
+  discharging: number;
 };
 
 export type EnergySeries = {
   points: EnergyPoint[];
-  xTicks: string[];
+  xAxisLabel: string;
   yMax: number;
   totals: {
     charging: number;
@@ -448,31 +653,43 @@ export type EnergySeries = {
 
 function buildSeries(
   period: Period,
-  livChargingKwh: number,
+  liveChargingKwh: number,
   liveDischargingKwh: number,
+  customRange: { start: Date; end: Date } | null,
 ): EnergySeries {
   switch (period) {
     case 'today':
       return buildHourlySeries({
         seed: 1,
-        totalCharging: clampAtLeast(902, livChargingKwh),
+        totalCharging: clampAtLeast(902, liveChargingKwh),
         totalDischarging: clampAtLeast(898, liveDischargingKwh),
         prevCharging: 802,
         prevDischarging: 979,
         comparisonLabel: 'vs yesterday',
       });
-    case 'yesterday':
-      return buildHourlySeries({
+    case 'week': {
+      // Sunday → Saturday of the most recent completed week.
+      const today = new Date();
+      const weekStart = startOfWeek(subWeeks(today, 1), { weekStartsOn: 0 });
+      const weekEnd = endOfWeek(weekStart, { weekStartsOn: 0 });
+      return buildDailySeries({
         seed: 2,
-        totalCharging: 802,
-        totalDischarging: 979,
-        prevCharging: 870,
-        prevDischarging: 941,
-        comparisonLabel: 'vs previous day',
+        days: 7,
+        xAxisLabel: `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`,
+        formatTick: (i) => format(addDays(weekStart, i), 'EEEEEE'),
+        totalCharging: 5_940,
+        totalDischarging: 5_810,
+        prevCharging: 5_620,
+        prevDischarging: 6_050,
+        comparisonLabel: 'vs previous week',
       });
+    }
     case 'month':
       return buildDailySeries({
         seed: 3,
+        days: 30,
+        xAxisLabel: 'Day of month',
+        formatTick: (i) => `D${i + 1}`,
         totalCharging: 27_540,
         totalDischarging: 27_120,
         prevCharging: 26_180,
@@ -480,8 +697,11 @@ function buildSeries(
         comparisonLabel: 'vs previous month',
       });
     case 'year':
-      return buildMonthlySeries({
+      return buildDailySeries({
         seed: 4,
+        days: 12,
+        xAxisLabel: 'Month',
+        formatTick: (i) => format(new Date(2025, i, 1), 'MMM'),
         totalCharging: 329_800,
         totalDischarging: 324_100,
         prevCharging: 312_550,
@@ -489,19 +709,56 @@ function buildSeries(
         comparisonLabel: 'vs previous year',
       });
     case 'total':
-    default:
-      return buildYearlySeries({
-        seed: 5,
+      return buildDailySeries({
+        seed: 7,
+        days: 8,
+        xAxisLabel: 'Year',
+        formatTick: (i) => `Y${i + 1}`,
         totalCharging: 1_240_000,
         totalDischarging: 1_228_500,
         prevCharging: 1_050_000,
         prevDischarging: 1_089_300,
-        comparisonLabel: 'vs lifetime avg',
+        comparisonLabel: 'lifetime',
       });
+    case 'custom':
+    default: {
+      if (!customRange) {
+        // Haven't picked a range yet — mimic "today" so the UI isn't empty.
+        return buildHourlySeries({
+          seed: 5,
+          totalCharging: clampAtLeast(902, liveChargingKwh),
+          totalDischarging: clampAtLeast(898, liveDischargingKwh),
+          prevCharging: 802,
+          prevDischarging: 979,
+          comparisonLabel: 'vs yesterday',
+        });
+      }
+      const days =
+        Math.max(1, differenceInCalendarDays(customRange.end, customRange.start)) +
+        1;
+      return buildDailySeries({
+        seed: 6,
+        days,
+        xAxisLabel: `${format(customRange.start, 'MMM d')} – ${format(
+          customRange.end,
+          'MMM d',
+        )}`,
+        formatTick: (i) => {
+          const d = new Date(customRange.start);
+          d.setDate(d.getDate() + i);
+          return format(d, 'M/d');
+        },
+        totalCharging: Math.round(65 * days),
+        totalDischarging: Math.round(62 * days),
+        prevCharging: Math.round(60 * days),
+        prevDischarging: Math.round(65 * days),
+        comparisonLabel: 'vs previous range',
+      });
+    }
   }
 }
 
-type SeriesConfig = {
+type HourlyConfig = {
   seed: number;
   totalCharging: number;
   totalDischarging: number;
@@ -510,154 +767,82 @@ type SeriesConfig = {
   comparisonLabel: string;
 };
 
-function buildHourlySeries(c: SeriesConfig): EnergySeries {
-  // 24 hourly buckets. Charging peaks 9–11 AM with a smaller bump around 8 PM.
-  // Discharging broader with midday dip and evening peak.
+function buildHourlySeries(c: HourlyConfig): EnergySeries {
   const hours = 24;
-  const xTicks = ['12 AM', '3 AM', '6 AM', '9 AM', '12 PM', '3 PM', '6 PM', '9 PM', '12 AM'];
   const rand = mulberry32(c.seed * 97);
-
   const chargingShape = (i: number) =>
     gaussian(i, 10, 3) * 1.7 + gaussian(i, 20, 2) * 0.4;
   const dischargingShape = (i: number) =>
-    gaussian(i, 11, 3.5) * 1.2 + gaussian(i, 19.5, 2.4) * 1.0 + gaussian(i, 3, 4) * 0.45;
+    gaussian(i, 11, 3.5) * 1.2 +
+    gaussian(i, 19.5, 2.4) * 1.0 +
+    gaussian(i, 3, 4) * 0.45;
 
   return finishSeries(
     range(hours).map((i) => ({
-      t: `${i}h`,
+      t: format(new Date(2025, 0, 1, i), 'h a'),
       chargingWeight: chargingShape(i) + rand() * 0.04,
       dischargingWeight: dischargingShape(i) + rand() * 0.04,
     })),
-    xTicks,
+    'Hour of day',
     c,
   );
 }
 
-function buildDailySeries(c: SeriesConfig): EnergySeries {
-  const days = 30;
+type DailyConfig = HourlyConfig & {
+  days: number;
+  xAxisLabel: string;
+  formatTick: (i: number) => string;
+};
+
+function buildDailySeries(c: DailyConfig): EnergySeries {
   const rand = mulberry32(c.seed * 131);
-  const xTicks = ['Day 1', 'Day 6', 'Day 12', 'Day 18', 'Day 24', 'Day 30'];
   const wave = (i: number) => 1 + 0.4 * Math.sin(i / 2.2) + 0.15 * Math.cos(i / 5);
   return finishSeries(
-    range(days).map((i) => ({
-      t: `D${i + 1}`,
+    range(c.days).map((i) => ({
+      t: c.formatTick(i),
       chargingWeight: Math.max(0, wave(i) + (rand() - 0.5) * 0.25),
       dischargingWeight: Math.max(0, wave(i + 1.3) + (rand() - 0.5) * 0.25),
     })),
-    xTicks,
-    c,
-  );
-}
-
-function buildMonthlySeries(c: SeriesConfig): EnergySeries {
-  const xTicks = ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'];
-  const months = 12;
-  const rand = mulberry32(c.seed * 239);
-  return finishSeries(
-    range(months).map((i) => ({
-      t: `M${i + 1}`,
-      chargingWeight:
-        Math.max(0, 1 + 0.5 * Math.sin((i + 2) / 2) + (rand() - 0.5) * 0.2),
-      dischargingWeight:
-        Math.max(0, 1 + 0.55 * Math.sin((i + 0.5) / 2) + (rand() - 0.5) * 0.2),
-    })),
-    xTicks,
-    c,
-  );
-}
-
-function buildYearlySeries(c: SeriesConfig): EnergySeries {
-  const years = 8;
-  const xTicks = ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7', 'Y8'];
-  const rand = mulberry32(c.seed * 521);
-  // Slight upward trend for both
-  return finishSeries(
-    range(years).map((i) => ({
-      t: `Y${i + 1}`,
-      chargingWeight: Math.max(
-        0,
-        0.6 + i * 0.12 + (rand() - 0.5) * 0.15,
-      ),
-      dischargingWeight: Math.max(
-        0,
-        0.55 + i * 0.11 + (rand() - 0.5) * 0.15,
-      ),
-    })),
-    xTicks,
+    c.xAxisLabel,
     c,
   );
 }
 
 function finishSeries(
   raw: { t: string; chargingWeight: number; dischargingWeight: number }[],
-  xTicks: string[],
-  c: SeriesConfig,
+  xAxisLabel: string,
+  c: HourlyConfig,
 ): EnergySeries {
-  const chargingWeightSum = raw.reduce((a, b) => a + b.chargingWeight, 0) || 1;
-  const dischargingWeightSum = raw.reduce((a, b) => a + b.dischargingWeight, 0) || 1;
+  const chargingSum = raw.reduce((a, b) => a + b.chargingWeight, 0) || 1;
+  const dischargingSum = raw.reduce((a, b) => a + b.dischargingWeight, 0) || 1;
 
   const points: EnergyPoint[] = raw.map((r) => ({
     t: r.t,
-    charging: (r.chargingWeight / chargingWeightSum) * c.totalCharging,
-    discharging: (r.dischargingWeight / dischargingWeightSum) * c.totalDischarging,
+    charging: (r.chargingWeight / chargingSum) * c.totalCharging,
+    discharging: (r.dischargingWeight / dischargingSum) * c.totalDischarging,
   }));
 
   const peak = Math.max(
     ...points.map((p) => Math.max(p.charging, p.discharging)),
     1,
   );
-  const yMax = Math.ceil(peak / 20) * 20;
-
-  const chargingDeltaPct = pctDelta(c.totalCharging, c.prevCharging);
-  const dischargingDeltaPct = pctDelta(c.totalDischarging, c.prevDischarging);
+  const yMax = niceCeil(peak);
 
   return {
     points,
-    xTicks,
+    xAxisLabel,
     yMax,
     totals: {
       charging: c.totalCharging,
       discharging: c.totalDischarging,
-      chargingDeltaPct,
-      dischargingDeltaPct,
+      chargingDeltaPct: pctDelta(c.totalCharging, c.prevCharging),
+      dischargingDeltaPct: pctDelta(c.totalDischarging, c.prevDischarging),
       comparisonLabel: c.comparisonLabel,
     },
   };
 }
 
-// ---------- Geometry + math helpers ----------
-
-type Pt = { x: number; y: number };
-
-function catmullRomPath(points: Pt[]): string {
-  if (points.length === 0) return '';
-  if (points.length === 1) {
-    const p = points[0]!;
-    return `M ${p.x} ${p.y}`;
-  }
-  const p0 = points[0]!;
-  let d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const pPrev = points[i - 1] ?? points[i]!;
-    const pCurr = points[i]!;
-    const pNext = points[i + 1]!;
-    const pAfter = points[i + 2] ?? pNext;
-    const c1x = pCurr.x + (pNext.x - pPrev.x) / 6;
-    const c1y = pCurr.y + (pNext.y - pPrev.y) / 6;
-    const c2x = pNext.x - (pAfter.x - pCurr.x) / 6;
-    const c2y = pNext.y - (pAfter.y - pCurr.y) / 6;
-    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${pNext.x.toFixed(2)} ${pNext.y.toFixed(2)}`;
-  }
-  return d;
-}
-
-function areaPath(points: Pt[], baselineY: number): string {
-  if (points.length === 0) return '';
-  const linePath = catmullRomPath(points);
-  const last = points[points.length - 1]!;
-  const first = points[0]!;
-  return `${linePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(2)} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
-}
+// ---------- Math helpers ----------
 
 function gaussian(x: number, mean: number, std: number): number {
   return Math.exp(-0.5 * Math.pow((x - mean) / std, 2));
@@ -684,10 +869,22 @@ function pctDelta(current: number, prev: number): number {
 }
 
 function clampAtLeast(fallback: number, live: number): number {
-  // Use live value when the telemetry has something meaningful; otherwise
-  // fall back to a plausible demo number so the card isn't empty.
   if (!Number.isFinite(live) || live <= 1) return fallback;
   return live;
+}
+
+/** Rounds up to a "nice" axis max: 20, 40, 60, 100, 200, 1000, 10_000, ... */
+function niceCeil(peak: number): number {
+  if (peak <= 0) return 20;
+  const exp = Math.pow(10, Math.floor(Math.log10(peak)));
+  const n = peak / exp;
+  let nice: number;
+  if (n <= 1) nice = 1;
+  else if (n <= 2) nice = 2;
+  else if (n <= 4) nice = 4;
+  else if (n <= 6) nice = 6;
+  else nice = 10;
+  return nice * exp;
 }
 
 function formatNumber(n: number): string {
@@ -722,27 +919,100 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // Selector
-  selectorRow: {
+  // Header actions row
+  actionsRow: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  selectorTrack: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 999,
+  calendarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    gap: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  selectorItem: {
+
+  // Dropdown trigger
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    minWidth: 140,
+    justifyContent: 'space-between',
   },
-  selectorText: {
-    fontSize: 12.5,
+  dropdownTriggerText: {
+    fontSize: 13,
+    fontWeight: '800',
     letterSpacing: 0.2,
+  },
+
+  // Dropdown menu (modal)
+  dropdownBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  dropdownMenu: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  dropdownMenuLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 8,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    letterSpacing: 0.1,
+  },
+
+  // Custom chip
+  customChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  customChipText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  customChipAction: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 
   // Summary
@@ -840,16 +1110,5 @@ const styles = StyleSheet.create({
   legendLabel: {
     fontSize: 11,
     fontWeight: '700',
-  },
-  xAxisRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: PAD_LEFT,
-    marginTop: -10,
-  },
-  xTick: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.3,
   },
 });

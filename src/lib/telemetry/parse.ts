@@ -22,7 +22,6 @@ import type {
   AlertCode,
   BatteryStatus,
   CustomerTelemetry,
-  LoadDetectionCode,
 } from '@/types/domain';
 
 // ----- Raw shape (permissive — all fields are strings or null) -----
@@ -148,20 +147,6 @@ export function decodeAlertCode(raw: string | undefined): AlertCode {
   return 'NONE';
 }
 
-/**
- * Derive LoadDetectionCode from pack current sign + presence.
- * We don't have a raw "load_detection" field in the sample, so we infer:
- *   large positive current = LOAD connected (discharging into load)
- *   large negative current = CHARGER connected
- *   ~zero = NONE
- */
-export function deriveLoadDetection(packCurrentA: number): LoadDetectionCode {
-  const THRESH = 0.5;
-  if (packCurrentA > THRESH) return 'LOAD';
-  if (packCurrentA < -THRESH) return 'CHARGER';
-  return 'NONE';
-}
-
 // ----- Main parser -----
 
 export type ParseOptions = {
@@ -213,8 +198,88 @@ export function parseTelemetry(raw: RawBmsTelemetry, opts: ParseOptions): Custom
 
     alert: decodeAlertCode(raw.alert_status),
     fet: decodeFetStatus(raw.fet_status),
-    loadDetection: deriveLoadDetection(packCurrent),
   };
+}
+
+// ----- Backend-shaped parser (BatteryPackDataResponse from Spring) -----
+
+export type BackendBatteryRaw = {
+  time?: string;
+  soc?: number;
+  soh?: number;
+  cycles?: number;
+  packVoltage?: number;
+  packCurrent?: string;
+  chargingAh?: number;
+  dischargingAh?: number;
+  alertStatus?: string;
+  fetStatus?: string;
+  cellVoltages?: number[];
+  cellTemperatures?: number[];
+};
+
+export function parseBackendData(
+  raw: BackendBatteryRaw,
+  opts: ParseOptions,
+): CustomerTelemetry {
+  const packCurrent = toNum(raw.packCurrent, 0);
+  const status: BatteryStatus = decodeBatteryStatus(undefined, packCurrent);
+
+  const iso =
+    raw.time && Number.isFinite(new Date(raw.time).getTime())
+      ? new Date(raw.time).toISOString()
+      : new Date().toISOString();
+  const tz = opts.timezone ?? 'Asia/Kolkata';
+  const local = formatLocal(iso, tz);
+
+  const nominalPackV = toNum(raw.packVoltage, 0);
+  const chargingAh = toNum(raw.chargingAh, 0);
+  const dischargingAh = toNum(raw.dischargingAh, 0);
+
+  const cellTemps = raw.cellTemperatures ?? [];
+
+  return {
+    plantId: opts.plantId,
+    at: iso,
+    localDate: local.date,
+    localTime: local.time,
+
+    status,
+    soc: round2(toNum(raw.soc, 0)),
+    soh: round2(toNum(raw.soh, 100)),
+    cycles: toNum(raw.cycles, 0),
+
+    chargingWhToday: Math.round(chargingAh * nominalPackV),
+    dischargingWhToday: Math.round(dischargingAh * nominalPackV),
+
+    maxTempC: maxOrFallback(cellTemps, 0),
+    minTempC: minOrFallback(cellTemps, 0),
+
+    alert: decodeAlertCode(raw.alertStatus),
+    fet: decodeFetStatus(raw.fetStatus),
+  };
+}
+
+function formatLocal(iso: string, tz: string): { date: string; time: string } {
+  try {
+    const d = new Date(iso);
+    const date = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+    const time = new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(d);
+    return { date, time };
+  } catch {
+    return { date: iso.slice(0, 10), time: iso.slice(11, 19) };
+  }
 }
 
 // ----- small utils -----
