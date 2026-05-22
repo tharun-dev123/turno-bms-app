@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -19,6 +19,7 @@ import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Skeleton } from '@/components/Skeleton';
 import { useDeviceLatest, useDevices } from '@/hooks/useBackendDevices';
+import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { usePlantStore } from '@/store/plantStore';
 import { useTheme } from '@/theme';
 import type { Plant } from '@/types/domain';
@@ -69,10 +70,14 @@ export function DeviceScreen() {
     setSwitcherOpen(false);
   };
 
+  const scrollRef = useRef<ScrollView>(null);
+  useResetScrollOnTab(scrollRef);
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
       <AppHeader />
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >

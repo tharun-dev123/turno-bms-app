@@ -219,6 +219,10 @@ export type BackendBatteryRaw = {
   // Underscore-packed fallback (sent by the WS push payload from the SQL NOTIFY
   // trigger, which only has access to the raw TEXT column on battery_pack_data).
   cellTemperature?: string;
+  // Pre-computed min/max sent by the REST DashboardLiveDto. BigDecimals
+  // arrive as numbers or numeric strings depending on Jackson config.
+  maxTemp?: number | string | null;
+  minTemp?: number | string | null;
 };
 
 export function parseBackendData(
@@ -239,13 +243,21 @@ export function parseBackendData(
   const chargingAh = toNum(raw.chargingAh, 0);
   const dischargingAh = toNum(raw.dischargingAh, 0);
 
-  // REST endpoint sends `cellTemperatures` as a parsed array. The WS push from
-  // the SQL NOTIFY trigger sends the raw underscore-packed `cellTemperature`
-  // string. Accept either; if both are present, the parsed array wins.
+  // REST DashboardLiveDto sends pre-computed `maxTemp`/`minTemp`. The WS push
+  // from the SQL NOTIFY trigger only has the raw TEXT column, so it sends
+  // `cellTemperature` (underscore-packed) or `cellTemperatures` (parsed array).
+  // Prefer the pre-computed values; fall back to deriving from the array.
   const cellTemps =
     raw.cellTemperatures && raw.cellTemperatures.length > 0
       ? raw.cellTemperatures
       : splitUnderscoreNumbers(raw.cellTemperature);
+
+  const maxTempC = !isPlaceholder(raw.maxTemp)
+    ? toNum(raw.maxTemp, 0)
+    : maxOrFallback(cellTemps, 0);
+  const minTempC = !isPlaceholder(raw.minTemp)
+    ? toNum(raw.minTemp, 0)
+    : minOrFallback(cellTemps, 0);
 
   return {
     plantId: opts.plantId,
@@ -261,8 +273,8 @@ export function parseBackendData(
     chargingWhToday: Math.round(chargingAh * nominalPackV),
     dischargingWhToday: Math.round(dischargingAh * nominalPackV),
 
-    maxTempC: maxOrFallback(cellTemps, 0),
-    minTempC: minOrFallback(cellTemps, 0),
+    maxTempC,
+    minTempC,
 
     alert: decodeAlertCode(raw.alertStatus),
     fet: decodeFetStatus(raw.fetStatus),

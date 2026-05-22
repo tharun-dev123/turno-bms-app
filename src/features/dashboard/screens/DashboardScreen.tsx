@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/AppHeader';
+import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { Skeleton } from '@/components/Skeleton';
 import { AlertsSheet } from '@/features/alerts/components/AlertsSheet';
 import { useFleetSummary } from '@/hooks/useFleetSummary';
@@ -24,11 +25,14 @@ export function DashboardScreen() {
   const theme = useTheme();
   const { summary, isLoading } = useFleetSummary();
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  useResetScrollOnTab(scrollRef);
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
       <AppHeader />
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >

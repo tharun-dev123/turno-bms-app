@@ -17,7 +17,9 @@
       "Read(//Users/vtharun/Downloads/stitch_turno_ev_battery_dashboard/voltflow_premium/**)",
       "Read(//Users/vtharun/Downloads/stitch_turno_ev_battery_dashboard/**)",
       "Bash(xargs '-I{}' sh -c 'f=$\\(basename \"$\\(dirname \"{}\"\\)\"\\); echo \"$f\"')",
-      "Bash(sips -g pixelWidth -g pixelHeight /Users/vtharun/dev/battery-app/assets/brand/turnovolt-logo.png)"
+      "Bash(sips -g pixelWidth -g pixelHeight /Users/vtharun/dev/battery-app/assets/brand/turnovolt-logo.png)",
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(git checkout *)"
     ]
   }
 }

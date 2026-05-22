@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   FlatList,
   Pressable,
@@ -14,6 +14,7 @@ import { AppHeader } from '@/components/AppHeader';
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { useDevices } from '@/hooks/useBackendDevices';
+import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { usePlantStore } from '@/store/plantStore';
 import { useTheme } from '@/theme';
 import type { DeviceStackParamList } from '@/navigation/types';
@@ -34,6 +35,8 @@ export function DeviceListScreen() {
   const nav = useNavigation<Nav>();
   const { plants, isLoading } = useDevices();
   const setCurrent = usePlantStore((s) => s.setCurrentPlantId);
+  const listRef = useRef<FlatList<Plant>>(null);
+  useResetScrollOnTab(listRef);
 
   const onSelect = async (plant: Plant) => {
     await setCurrent(plant.id);
@@ -57,6 +60,7 @@ export function DeviceListScreen() {
       <AppHeader />
 
       <FlatList
+        ref={listRef}
         data={soloPlantId ? [] : plants ?? []}
         keyExtractor={(p) => p.id}
         contentContainerStyle={styles.listContent}

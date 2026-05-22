@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { ReactNode, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   LogOut,
@@ -12,6 +12,7 @@ import {
 
 import { AppHeader } from '@/components/AppHeader';
 import { Card } from '@/components/Card';
+import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { useAuthStore } from '@/store/authStore';
 import { usePlantStore } from '@/store/plantStore';
 import { useUiStore, type ThemeMode } from '@/store/uiStore';
@@ -35,10 +36,14 @@ export function ProfileTabScreen() {
 
   const initial = (user?.name ?? 'T').slice(0, 1).toUpperCase();
 
+  const scrollRef = useRef<ScrollView>(null);
+  useResetScrollOnTab(scrollRef);
+
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
       <AppHeader />
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
