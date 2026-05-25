@@ -66,7 +66,7 @@ const PAD_BOTTOM = 36;
  *   [↑ Total Charging 1,245,000 Wh] [↓ Total Discharging 980,000 Wh]
  *   Wh           ● Charging   ● Discharging
  *     [ divergent bar chart — bucketed by period ]
- *     12 AM  4 AM  8 AM  12 PM  4 PM  8 PM  12 AM
+ *     12 AM  4 AM  8 AM  12 PM  4 PM  8 PM  11 PM
  *
  * Calendar button (left) opens a date-range picker; dropdown (right) has
  * Today / Last Week / Last Month / Last Year / Total. Period drives the
@@ -329,6 +329,11 @@ export function FleetEnergyCard({ summary, liveToday }: Props) {
         ))}
       </View>
 
+      {/* X axis title — changes per period (Hour of day / range / Day of month / Month / Year). */}
+      <Text style={[styles.xAxisTitle, { color: theme.colors.textMuted }]}>
+        {series.xAxisLabel}
+      </Text>
+
       {/* Calendar modal */}
       <DateRangeCalendar
         visible={calendarOpen}
@@ -566,6 +571,7 @@ function LegendDot({ color, label }: { color: string; label: string }) {
 type FleetSeries = {
   points: Array<{ charging: number; discharging: number }>;
   xTicks: string[];
+  xAxisLabel: string;
   totalCharging: number;
   totalDischarging: number;
 };
@@ -599,6 +605,7 @@ function buildFleetSeries(
           'Sat',
           `${format(weekStart, 'MMM d')}–${format(weekEnd, 'MMM d')}`,
         ].slice(0, 7),
+        xAxisLabel: `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`,
         perDayCharging: summary.energy.chargingKwh / 1.2,
         perDayDischarging: summary.energy.dischargingKwh / 1.2,
       });
@@ -608,6 +615,7 @@ function buildFleetSeries(
         seed: 3,
         days: 30,
         xTicks: pickEven(30, 6, (i) => `D${i + 1}`),
+        xAxisLabel: 'Day of month',
         perDayCharging: summary.energy.chargingKwh,
         perDayDischarging: summary.energy.dischargingKwh,
       });
@@ -616,6 +624,7 @@ function buildFleetSeries(
         seed: 4,
         days: 12,
         xTicks: ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
+        xAxisLabel: 'Month',
         perDayCharging: summary.energy.chargingKwh * 28,
         perDayDischarging: summary.energy.dischargingKwh * 28,
       });
@@ -624,6 +633,7 @@ function buildFleetSeries(
         seed: 7,
         days: 8,
         xTicks: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7', 'Y8'],
+        xAxisLabel: 'Year',
         perDayCharging: summary.energy.chargingKwh * 340,
         perDayDischarging: summary.energy.dischargingKwh * 340,
       });
@@ -640,6 +650,10 @@ function buildFleetSeries(
         seed: 6,
         days,
         xTicks: ticks,
+        xAxisLabel: `${format(customRange.start, 'MMM d')} – ${format(
+          customRange.end,
+          'MMM d',
+        )}`,
         perDayCharging: summary.energy.chargingKwh,
         perDayDischarging: summary.energy.dischargingKwh,
       });
@@ -666,7 +680,8 @@ function buildLiveToday(live: FleetEnergyToday): FleetSeries {
   });
   return {
     points,
-    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '12 AM'],
+    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '11 PM'],
+    xAxisLabel: 'Hour of day',
     totalCharging: live.totalChargingKwh,
     totalDischarging: live.totalDischargingKwh,
   };
@@ -695,7 +710,8 @@ function buildHourly(
   const totalDischarging = summary.energy.dischargingKwh;
   return {
     points,
-    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '12 AM'],
+    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '11 PM'],
+    xAxisLabel: 'Hour of day',
     totalCharging,
     totalDischarging,
   };
@@ -705,12 +721,14 @@ function buildDaily({
   seed,
   days,
   xTicks,
+  xAxisLabel,
   perDayCharging,
   perDayDischarging,
 }: {
   seed: number;
   days: number;
   xTicks: string[];
+  xAxisLabel: string;
   perDayCharging: number;
   perDayDischarging: number;
 }): FleetSeries {
@@ -729,7 +747,7 @@ function buildDaily({
     charging: Math.round((r.cw / cSum) * totalCharging),
     discharging: Math.round((r.dw / dSum) * totalDischarging),
   }));
-  return { points, xTicks, totalCharging, totalDischarging };
+  return { points, xTicks, xAxisLabel, totalCharging, totalDischarging };
 }
 
 function pickEven(
@@ -996,5 +1014,12 @@ const styles = StyleSheet.create({
   xTick: {
     fontSize: 10,
     fontWeight: '700',
+  },
+  xAxisTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textAlign: 'center',
+    marginTop: 6,
   },
 });
