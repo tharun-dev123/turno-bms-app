@@ -63,8 +63,8 @@ const PAD_BOTTOM = 36;
  * Fleet-wide energy overview.
  *
  *   [📅]                                     [  Today  ▾ ]
- *   [↑ Total Charging 1,245 kWh] [↓ Total Discharging 980 kWh]
- *   kWh          ● Charging   ● Discharging
+ *   [↑ Total Charging 1,245,000 Wh] [↓ Total Discharging 980,000 Wh]
+ *   Wh           ● Charging   ● Discharging
  *     [ divergent bar chart — bucketed by period ]
  *     12 AM  4 AM  8 AM  12 PM  4 PM  8 PM  12 AM
  *
@@ -82,10 +82,21 @@ export function FleetEnergyCard({ summary, liveToday }: Props) {
   } | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  const series = useMemo(
-    () => buildFleetSeries(period, summary, customRange, liveToday),
-    [period, summary, customRange, liveToday],
-  );
+  const series = useMemo(() => {
+    // Underlying generators (mock + live) work in kWh. Display layer wants Wh,
+    // so scale once here — keeps the math, chart geometry, and yMax helper
+    // identical, only the rendered numbers change magnitude.
+    const raw = buildFleetSeries(period, summary, customRange, liveToday);
+    return {
+      ...raw,
+      totalCharging: raw.totalCharging * 1000,
+      totalDischarging: raw.totalDischarging * 1000,
+      points: raw.points.map((p) => ({
+        charging: p.charging * 1000,
+        discharging: p.discharging * 1000,
+      })),
+    };
+  }, [period, summary, customRange, liveToday]);
 
   const geom = useMemo(() => {
     if (width === 0 || series.points.length === 0) return null;
@@ -211,14 +222,14 @@ export function FleetEnergyCard({ summary, liveToday }: Props) {
         <TotalTile
           label="Total Charging"
           value={series.totalCharging}
-          unit="kWh"
+          unit="Wh"
           color={CHG_COLOR}
           Icon={ArrowUp}
         />
         <TotalTile
           label="Total Discharging"
           value={series.totalDischarging}
-          unit="kWh"
+          unit="Wh"
           color={DSCHG_COLOR}
           Icon={ArrowDown}
         />
@@ -227,11 +238,11 @@ export function FleetEnergyCard({ summary, liveToday }: Props) {
       {/* Legend */}
       <View style={styles.legendRow}>
         <Text style={[styles.axisHint, { color: theme.colors.textMuted }]}>
-          kWh
+          Wh
         </Text>
         <View style={styles.legendItems}>
-          <LegendDot color={CHG_COLOR} label="Charging (kWh)" />
-          <LegendDot color={DSCHG_COLOR} label="Discharging (kWh)" />
+          <LegendDot color={CHG_COLOR} label="Charging (Wh)" />
+          <LegendDot color={DSCHG_COLOR} label="Discharging (Wh)" />
         </View>
       </View>
 

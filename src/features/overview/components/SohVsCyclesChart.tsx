@@ -296,15 +296,6 @@ export function SohVsCyclesChart({
         <View style={{ width: '100%', height }} />
       )}
 
-      {/* Axis hints */}
-      <View style={styles.axisRow}>
-        <Text style={[styles.axisLabel, { color: theme.colors.textMuted }]}>
-          0 cycles
-        </Text>
-        <Text style={[styles.axisLabel, { color: theme.colors.textMuted }]}>
-          {cycles} cycles
-        </Text>
-      </View>
     </View>
   );
 }
@@ -488,16 +479,5 @@ const styles = StyleSheet.create({
   calloutText: {
     fontSize: 11.5,
     fontWeight: '600',
-  },
-  axisRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  axisLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
 });

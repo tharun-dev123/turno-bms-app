@@ -19,6 +19,7 @@ import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Skeleton } from '@/components/Skeleton';
 import { useDeviceLatest, useDevices } from '@/hooks/useBackendDevices';
+import { useFleetEnergyToday } from '@/hooks/useFleetEnergyToday';
 import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { usePlantStore } from '@/store/plantStore';
 import { useTheme } from '@/theme';
@@ -64,6 +65,8 @@ export function DeviceScreen() {
     isLoading: telemetryLoading,
     awaiting: awaitingFirstReading,
   } = useDeviceLatest(active?.id);
+
+  const { energy: fleetEnergyToday } = useFleetEnergyToday();
 
   const onSwitchDevice = async (id: string) => {
     await setCurrent(id);
@@ -126,9 +129,6 @@ export function DeviceScreen() {
         ) : (
           <>
             <View style={styles.sectionSpacer} />
-            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
-
-            <View style={styles.sectionSpacer} />
             <Card style={{ paddingVertical: 20 }}>
               <BatteryStatusHero
                 soc={telemetry.soc}
@@ -149,7 +149,11 @@ export function DeviceScreen() {
             <EnergyFlowCard
               chargingWhToday={telemetry.chargingWhToday}
               dischargingWhToday={telemetry.dischargingWhToday}
+              liveTodayHourly={fleetEnergyToday}
             />
+
+            <View style={styles.sectionSpacerLarge} />
+            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
           </>
         )}
       </ScrollView>

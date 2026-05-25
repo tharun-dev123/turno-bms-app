@@ -22,7 +22,6 @@ export function FleetTotalsKpis({ totals }: Props) {
       <KpiTile
         label="Total Devices"
         value={String(totals.totalDevices)}
-        sub="All Devices"
         valueColor={theme.colors.textPrimary}
         icon={
           <BatteryCharging
@@ -68,7 +67,7 @@ function KpiTile({
 }: {
   label: string;
   value: string;
-  sub: string;
+  sub?: string;
   valueColor: string;
   subColor?: string;
   icon: ReactNode;
@@ -93,15 +92,17 @@ function KpiTile({
             >
               {value}
             </Text>
-            <Text
-              style={[
-                styles.sub,
-                { color: subColor ?? theme.colors.textMuted },
-              ]}
-              numberOfLines={1}
-            >
-              {sub}
-            </Text>
+            {sub ? (
+              <Text
+                style={[
+                  styles.sub,
+                  { color: subColor ?? theme.colors.textMuted },
+                ]}
+                numberOfLines={1}
+              >
+                {sub}
+              </Text>
+            ) : null}
           </View>
           <View style={[styles.iconTile, { backgroundColor: iconBg }]}>
             {icon}
