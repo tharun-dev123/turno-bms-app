@@ -1,5 +1,4 @@
 import { BACKEND_BASE_URL } from '@/config/api';
-import { useAuthStore } from '@/store/authStore';
 
 export class BackendError extends Error {
   status: number;
@@ -17,8 +16,19 @@ type BackendRequest = {
   token?: string | null;
 };
 
+let tokenProvider: () => string | null = () => null;
+let onUnauthorized: () => void = () => {};
+
+export function configureBackendAuth(opts: {
+  getToken: () => string | null;
+  onUnauthorized: () => void;
+}) {
+  tokenProvider = opts.getToken;
+  onUnauthorized = opts.onUnauthorized;
+}
+
 export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
-  const token = req.token ?? useAuthStore.getState().token;
+  const token = req.token ?? tokenProvider();
   const res = await fetch(`${BACKEND_BASE_URL}${req.path}`, {
     method: req.method,
     headers: {
@@ -29,7 +39,7 @@ export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
   });
 
   if (res.status === 401) {
-    void useAuthStore.getState().signOut();
+    onUnauthorized();
     throw new BackendError('Session expired', 401);
   }
   if (res.status === 204) return null;

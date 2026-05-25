@@ -15,15 +15,6 @@ export type MainTabParamList = {
   Profile: undefined;
 };
 
-/**
- * Stack inside the Device tab. The user first lands on the list; tapping a
- * row pushes the details screen (which reads the active plant from `plantStore`).
- */
-export type DeviceStackParamList = {
-  DeviceList: undefined;
-  DeviceDetails: undefined;
-};
-
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;

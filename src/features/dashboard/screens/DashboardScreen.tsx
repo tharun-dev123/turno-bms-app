@@ -2,31 +2,40 @@ import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { AppHeader } from '@/components/AppHeader';
-import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { Skeleton } from '@/components/Skeleton';
 import { AlertsSheet } from '@/features/alerts/components/AlertsSheet';
+import { useFleetEnergyToday } from '@/hooks/useFleetEnergyToday';
 import { useFleetSummary } from '@/hooks/useFleetSummary';
+import { useFleetTotals } from '@/hooks/useFleetTotals';
+import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { useTheme } from '@/theme';
 
 import { DeviceStatusCard } from '../components/DeviceStatusCard';
 import { FleetEnergyCard } from '../components/FleetEnergyCard';
-import { FleetKpis } from '../components/FleetKpis';
 import { FleetMetricsRow } from '../components/FleetMetricsRow';
+import { FleetTotalsKpis } from '../components/FleetTotalsKpis';
 
 /**
  * Dashboard tab — fleet-wide overview.
  *
- * Shows aggregated data across every battery pack the customer owns: total
- * device count, status mix, energy flow, temperature, and active alerts.
- * Per-device details live on the Device tab — the Dashboard is strictly a
- * portfolio summary.
+ * Top KPI block (Total / Online / Offline) is live, sourced from
+ * `GET /api/v1/me/fleet-summary`. The remaining cards below
+ * (Device Status, Fleet Energy, SoC / Temperature / Health / Alerts)
+ * run on mock data for demo purposes until the corresponding backend
+ * aggregates are implemented and verified.
  */
 export function DashboardScreen() {
   const theme = useTheme();
-  const { summary, isLoading } = useFleetSummary();
+  const { totals, isLoading: totalsLoading, isError: totalsError } = useFleetTotals();
+  const { summary, isLoading: summaryLoading } = useFleetSummary();
+  const { energy, isLoading: energyLoading } = useFleetEnergyToday();
   const [alertsOpen, setAlertsOpen] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   useResetScrollOnTab(scrollRef);
+
+  const showingTotalsSkeleton = totalsLoading && !totals;
+  const showingSummarySkeleton = summaryLoading && !summary;
+  const showingEnergySkeleton = energyLoading && !energy;
 
   return (
     <View style={[styles.root, { backgroundColor: theme.colors.bg }]}>
@@ -40,27 +49,48 @@ export function DashboardScreen() {
           <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
             Overview of all your devices
           </Text>
-
         </View>
 
-        {isLoading && !summary ? (
+        {/* Live totals (backend) */}
+        {showingTotalsSkeleton ? (
           <View style={{ gap: 12 }}>
-            <Skeleton height={88} radius={14} />
-            <Skeleton height={88} radius={14} />
-            <Skeleton height={160} radius={14} />
-            <Skeleton height={260} radius={14} />
+            <Skeleton height={112} radius={14} />
+            <Skeleton height={112} radius={14} />
           </View>
-        ) : !summary ? (
-          <EmptyState />
+        ) : totalsError && !totals ? (
+          <ErrorState />
+        ) : totals ? (
+          <FleetTotalsKpis totals={totals} />
         ) : (
+          <EmptyState />
+        )}
+
+        {/* Live: Device Status donut (backend statusBreakdown) */}
+        {totals?.statusBreakdown ? (
           <>
-            <FleetKpis summary={summary} />
-
             <View style={styles.spacer} />
-            <DeviceStatusCard summary={summary} />
+            <DeviceStatusCard
+              totalDevices={totals.totalDevices}
+              statusBreakdown={totals.statusBreakdown}
+            />
+          </>
+        ) : null}
 
+        {/* Energy Overview — "Today" pulls live data; other periods stay on mock */}
+        {showingSummarySkeleton ? (
+          <>
             <View style={styles.spacer} />
-            <FleetEnergyCard summary={summary} />
+            <Skeleton height={360} radius={14} />
+            <View style={styles.spacer} />
+            <Skeleton height={200} radius={14} />
+          </>
+        ) : summary ? (
+          <>
+            <View style={styles.spacer} />
+            <FleetEnergyCard
+              summary={summary}
+              liveToday={showingEnergySkeleton ? null : energy}
+            />
 
             <View style={styles.spacer} />
             <FleetMetricsRow
@@ -68,7 +98,7 @@ export function DashboardScreen() {
               onViewAlerts={() => setAlertsOpen(true)}
             />
           </>
-        )}
+        ) : null}
       </ScrollView>
 
       <AlertsSheet
@@ -82,15 +112,27 @@ export function DashboardScreen() {
 function EmptyState() {
   const theme = useTheme();
   return (
-    <View style={styles.empty}>
-      <Text
-        style={[styles.emptyTitle, { color: theme.colors.textPrimary }]}
-      >
+    <View style={styles.message}>
+      <Text style={[styles.messageTitle, { color: theme.colors.textPrimary }]}>
         No devices yet
       </Text>
-      <Text style={[styles.emptyBody, { color: theme.colors.textMuted }]}>
-        Once you link a battery pack to your account, a fleet-wide overview
+      <Text style={[styles.messageBody, { color: theme.colors.textMuted }]}>
+        Once a battery pack is linked to your account, a fleet-wide overview
         will appear here.
+      </Text>
+    </View>
+  );
+}
+
+function ErrorState() {
+  const theme = useTheme();
+  return (
+    <View style={styles.message}>
+      <Text style={[styles.messageTitle, { color: theme.colors.textPrimary }]}>
+        Couldn’t load fleet summary
+      </Text>
+      <Text style={[styles.messageBody, { color: theme.colors.textMuted }]}>
+        Check your connection and try again.
       </Text>
     </View>
   );
@@ -112,24 +154,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
-  subtitle: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
   spacer: {
     height: 12,
   },
-  empty: {
+  message: {
     paddingVertical: 48,
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 32,
   },
-  emptyTitle: {
+  messageTitle: {
     fontSize: 18,
     fontWeight: '800',
   },
-  emptyBody: {
+  messageBody: {
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
