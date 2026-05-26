@@ -58,6 +58,10 @@ export type CustomerTelemetry = {
   maxTempC: number;
   minTempC: number;
 
+  totalCells: number;
+  avgVoltage: number; // average cell voltage in Volts
+  cbStatus: string; // raw cell-balance status string from the BMS
+
   alert: AlertCode;
   fet: { charge: boolean; discharge: boolean };
 };

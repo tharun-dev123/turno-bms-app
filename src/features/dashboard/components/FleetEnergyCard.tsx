@@ -35,9 +35,17 @@ import { Card } from '@/components/Card';
 import { DateRangeCalendar } from '@/components/DateRangeCalendar';
 import { useTheme } from '@/theme';
 import type { FleetSummary } from '@/hooks/useFleetSummary';
+import type { FleetEnergyToday } from '@/hooks/useFleetEnergyToday';
 
 type Props = {
   summary: FleetSummary;
+  /**
+   * Live "today" data from `/api/v1/me/fleet-energy/today`. When present and
+   * the user selects the "Today" period, the card renders these values
+   * instead of the mock generator. Other periods always use the mock until
+   * those backend endpoints exist.
+   */
+  liveToday?: FleetEnergyToday | null;
 };
 
 type Period = 'today' | 'week' | 'month' | 'year' | 'total' | 'custom';
@@ -55,16 +63,16 @@ const PAD_BOTTOM = 36;
  * Fleet-wide energy overview.
  *
  *   [📅]                                     [  Today  ▾ ]
- *   [↑ Total Charging 1,245 kWh] [↓ Total Discharging 980 kWh]
- *   kWh          ● Charging   ● Discharging
+ *   [↑ Total Charging 1,245,000 Wh] [↓ Total Discharging 980,000 Wh]
+ *   Wh           ● Charging   ● Discharging
  *     [ divergent bar chart — bucketed by period ]
- *     12 AM  4 AM  8 AM  12 PM  4 PM  8 PM  12 AM
+ *     12 AM  4 AM  8 AM  12 PM  4 PM  8 PM  11 PM
  *
  * Calendar button (left) opens a date-range picker; dropdown (right) has
  * Today / Last Week / Last Month / Last Year / Total. Period drives the
  * bucket count, X-axis labels, and the period-over-period deltas.
  */
-export function FleetEnergyCard({ summary }: Props) {
+export function FleetEnergyCard({ summary, liveToday }: Props) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const [period, setPeriod] = useState<Period>('today');
@@ -74,10 +82,21 @@ export function FleetEnergyCard({ summary }: Props) {
   } | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
 
-  const series = useMemo(
-    () => buildFleetSeries(period, summary, customRange),
-    [period, summary, customRange],
-  );
+  const series = useMemo(() => {
+    // Underlying generators (mock + live) work in kWh. Display layer wants Wh,
+    // so scale once here — keeps the math, chart geometry, and yMax helper
+    // identical, only the rendered numbers change magnitude.
+    const raw = buildFleetSeries(period, summary, customRange, liveToday);
+    return {
+      ...raw,
+      totalCharging: raw.totalCharging * 1000,
+      totalDischarging: raw.totalDischarging * 1000,
+      points: raw.points.map((p) => ({
+        charging: p.charging * 1000,
+        discharging: p.discharging * 1000,
+      })),
+    };
+  }, [period, summary, customRange, liveToday]);
 
   const geom = useMemo(() => {
     if (width === 0 || series.points.length === 0) return null;
@@ -113,9 +132,7 @@ export function FleetEnergyCard({ summary }: Props) {
       };
     });
 
-    const yTickValues = [yMax, yMax / 2, 0, -yMax / 2, -yMax].map((v) =>
-      Math.round(v),
-    );
+    const yTickValues = [yMax, yMax / 2, 0, -yMax / 2, -yMax];
 
     return { bars, barW, x, y, yTickValues, zeroY };
   }, [series, width]);
@@ -205,14 +222,14 @@ export function FleetEnergyCard({ summary }: Props) {
         <TotalTile
           label="Total Charging"
           value={series.totalCharging}
-          unit="kWh"
+          unit="Wh"
           color={CHG_COLOR}
           Icon={ArrowUp}
         />
         <TotalTile
           label="Total Discharging"
           value={series.totalDischarging}
-          unit="kWh"
+          unit="Wh"
           color={DSCHG_COLOR}
           Icon={ArrowDown}
         />
@@ -221,11 +238,11 @@ export function FleetEnergyCard({ summary }: Props) {
       {/* Legend */}
       <View style={styles.legendRow}>
         <Text style={[styles.axisHint, { color: theme.colors.textMuted }]}>
-          kWh
+          Wh
         </Text>
         <View style={styles.legendItems}>
-          <LegendDot color={CHG_COLOR} label="Charging (kWh)" />
-          <LegendDot color={DSCHG_COLOR} label="Discharging (kWh)" />
+          <LegendDot color={CHG_COLOR} label="Charging (Wh)" />
+          <LegendDot color={DSCHG_COLOR} label="Discharging (Wh)" />
         </View>
       </View>
 
@@ -247,12 +264,12 @@ export function FleetEnergyCard({ summary }: Props) {
               </LinearGradient>
             </Defs>
 
-            {geom.yTickValues.map((v) => {
+            {geom.yTickValues.map((v, idx) => {
               const yy = geom.y(v);
               const isZero = v === 0;
               return (
                 <GridLine
-                  key={v}
+                  key={idx}
                   value={v}
                   yy={yy}
                   widthRight={width - PAD_RIGHT}
@@ -311,6 +328,11 @@ export function FleetEnergyCard({ summary }: Props) {
           </Text>
         ))}
       </View>
+
+      {/* X axis title — changes per period (Hour of day / range / Day of month / Month / Year). */}
+      <Text style={[styles.xAxisTitle, { color: theme.colors.textMuted }]}>
+        {series.xAxisLabel}
+      </Text>
 
       {/* Calendar modal */}
       <DateRangeCalendar
@@ -478,7 +500,7 @@ function TotalTile({
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            {value.toLocaleString('en-US')}
+            {formatTotalValue(value)}
           </Text>
           <Text style={[styles.totalUnit, { color: theme.colors.textSecondary }]}>
             {unit}
@@ -526,7 +548,7 @@ function GridLine({
         fill={labelColor}
         textAnchor="end"
       >
-        {value}
+        {formatAxisLabel(value)}
       </SvgText>
     </>
   );
@@ -549,6 +571,7 @@ function LegendDot({ color, label }: { color: string; label: string }) {
 type FleetSeries = {
   points: Array<{ charging: number; discharging: number }>;
   xTicks: string[];
+  xAxisLabel: string;
   totalCharging: number;
   totalDischarging: number;
 };
@@ -557,11 +580,13 @@ function buildFleetSeries(
   period: Period,
   summary: FleetSummary,
   customRange: { start: Date; end: Date } | null,
+  liveToday?: FleetEnergyToday | null,
 ): FleetSeries {
   const deviceCount = Math.max(1, summary.totalDevices);
 
   switch (period) {
     case 'today':
+      if (liveToday) return buildLiveToday(liveToday);
       return buildHourly(deviceCount, 1, summary);
     case 'week': {
       const today = new Date();
@@ -580,6 +605,7 @@ function buildFleetSeries(
           'Sat',
           `${format(weekStart, 'MMM d')}–${format(weekEnd, 'MMM d')}`,
         ].slice(0, 7),
+        xAxisLabel: `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`,
         perDayCharging: summary.energy.chargingKwh / 1.2,
         perDayDischarging: summary.energy.dischargingKwh / 1.2,
       });
@@ -589,6 +615,7 @@ function buildFleetSeries(
         seed: 3,
         days: 30,
         xTicks: pickEven(30, 6, (i) => `D${i + 1}`),
+        xAxisLabel: 'Day of month',
         perDayCharging: summary.energy.chargingKwh,
         perDayDischarging: summary.energy.dischargingKwh,
       });
@@ -597,6 +624,7 @@ function buildFleetSeries(
         seed: 4,
         days: 12,
         xTicks: ['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'],
+        xAxisLabel: 'Month',
         perDayCharging: summary.energy.chargingKwh * 28,
         perDayDischarging: summary.energy.dischargingKwh * 28,
       });
@@ -605,6 +633,7 @@ function buildFleetSeries(
         seed: 7,
         days: 8,
         xTicks: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7', 'Y8'],
+        xAxisLabel: 'Year',
         perDayCharging: summary.energy.chargingKwh * 340,
         perDayDischarging: summary.energy.dischargingKwh * 340,
       });
@@ -621,11 +650,41 @@ function buildFleetSeries(
         seed: 6,
         days,
         xTicks: ticks,
+        xAxisLabel: `${format(customRange.start, 'MMM d')} – ${format(
+          customRange.end,
+          'MMM d',
+        )}`,
         perDayCharging: summary.energy.chargingKwh,
         perDayDischarging: summary.energy.dischargingKwh,
       });
     }
   }
+}
+
+/**
+ * Build a 24-hour series straight from the live `/me/fleet-energy/today`
+ * payload — no mock smoothing, no scaling. Totals come from the backend
+ * (counter-delta math) and the bars are the per-hour kWh deltas.
+ */
+function buildLiveToday(live: FleetEnergyToday): FleetSeries {
+  const byHour = new Map<number, { chargingKwh: number; dischargingKwh: number }>();
+  for (const p of live.hourlyPoints) {
+    byHour.set(p.hour, { chargingKwh: p.chargingKwh, dischargingKwh: p.dischargingKwh });
+  }
+  const points = range(24).map((h) => {
+    const row = byHour.get(h);
+    return {
+      charging: row ? row.chargingKwh : 0,
+      discharging: row ? row.dischargingKwh : 0,
+    };
+  });
+  return {
+    points,
+    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '11 PM'],
+    xAxisLabel: 'Hour of day',
+    totalCharging: live.totalChargingKwh,
+    totalDischarging: live.totalDischargingKwh,
+  };
 }
 
 function buildHourly(
@@ -651,7 +710,8 @@ function buildHourly(
   const totalDischarging = summary.energy.dischargingKwh;
   return {
     points,
-    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '12 AM'],
+    xTicks: ['12 AM', '4 AM', '8 AM', '12 PM', '4 PM', '8 PM', '11 PM'],
+    xAxisLabel: 'Hour of day',
     totalCharging,
     totalDischarging,
   };
@@ -661,12 +721,14 @@ function buildDaily({
   seed,
   days,
   xTicks,
+  xAxisLabel,
   perDayCharging,
   perDayDischarging,
 }: {
   seed: number;
   days: number;
   xTicks: string[];
+  xAxisLabel: string;
   perDayCharging: number;
   perDayDischarging: number;
 }): FleetSeries {
@@ -685,7 +747,7 @@ function buildDaily({
     charging: Math.round((r.cw / cSum) * totalCharging),
     discharging: Math.round((r.dw / dSum) * totalDischarging),
   }));
-  return { points, xTicks, totalCharging, totalDischarging };
+  return { points, xTicks, xAxisLabel, totalCharging, totalDischarging };
 }
 
 function pickEven(
@@ -717,6 +779,29 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Total-tile label: show fractional digits when the kWh number is small
+ * (live "today" values can be 0.005), full int formatting when large
+ * (mock numbers like 1245).
+ */
+function formatTotalValue(v: number): string {
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs < 0.01) return v.toFixed(3);
+  if (abs < 1) return v.toFixed(2);
+  if (abs < 10) return v.toFixed(2);
+  return Math.round(v).toLocaleString('en-US');
+}
+
+function formatAxisLabel(v: number): string {
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs < 0.01) return v.toFixed(3);
+  if (abs < 1) return v.toFixed(2);
+  if (abs < 10) return v.toFixed(1);
+  return String(Math.round(v));
 }
 
 function niceCeil(peak: number): number {
@@ -929,5 +1014,12 @@ const styles = StyleSheet.create({
   xTick: {
     fontSize: 10,
     fontWeight: '700',
+  },
+  xAxisTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textAlign: 'center',
+    marginTop: 6,
   },
 });

@@ -33,15 +33,46 @@ export type BackendBatteryData = {
   alertStatus?: string;
   cellStatus?: string;
   cbStatus?: string;
+  cellBalanceStatus?: string;
   fetStatus?: string;
   fetTemperature?: string;
   tempStatus?: string;
   immobilization?: string;
   cellVoltages?: number[];
   cellTemperatures?: number[];
+  cellVoltage?: string;
+  cellTemperature?: string;
   deviceDate?: string;
   deviceTime?: string;
   serverTime?: string;
+};
+
+export type MeResponse = {
+  uuid: string;
+  username: string;
+  role: 'ADMIN' | 'VENDOR';
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  altPhone?: string | null;
+  avatarUrl?: string | null;
+};
+
+export type FleetStatusBreakdown = {
+  charging: number;
+  discharging: number;
+  idle: number;
+  offline: number;
+};
+
+export type FleetSummaryResponse = {
+  totalDevices: number;
+  onlineDevices: number;
+  offlineDevices: number;
+  onlinePct: number;
+  offlinePct: number;
+  statusBreakdown?: FleetStatusBreakdown;
 };
 
 export async function loginWithPassword(
@@ -69,5 +100,39 @@ export function getDeviceLatest(uuid: string): Promise<BackendBatteryData | null
   return backendFetch<BackendBatteryData>({
     method: 'GET',
     path: `/api/v1/devices/${uuid}/latest`,
+  });
+}
+
+export function getMe(token?: string): Promise<MeResponse | null> {
+  return backendFetch<MeResponse>({
+    method: 'GET',
+    path: '/api/v1/me',
+    token,
+  });
+}
+
+export function getFleetSummary(): Promise<FleetSummaryResponse | null> {
+  return backendFetch<FleetSummaryResponse>({
+    method: 'GET',
+    path: '/api/v1/me/fleet-summary',
+  });
+}
+
+export type FleetEnergyHourlyPoint = {
+  hour: number;
+  chargingKwh: number;
+  dischargingKwh: number;
+};
+
+export type FleetEnergyTodayResponse = {
+  totalChargingKwh: number;
+  totalDischargingKwh: number;
+  hourlyPoints: FleetEnergyHourlyPoint[];
+};
+
+export function getFleetEnergyToday(): Promise<FleetEnergyTodayResponse | null> {
+  return backendFetch<FleetEnergyTodayResponse>({
+    method: 'GET',
+    path: '/api/v1/me/fleet-energy/today',
   });
 }

@@ -33,11 +33,18 @@ import {
 
 import { Card } from '@/components/Card';
 import { DateRangeCalendar } from '@/components/DateRangeCalendar';
+import type { FleetEnergyTodayResponse } from '@/lib/api/backendEndpoints';
 import { useTheme } from '@/theme';
 
 type Props = {
   chargingWhToday: number;
   dischargingWhToday: number;
+  /**
+   * Live hourly energy from `/api/v1/me/fleet-energy/today` (kWh in payload,
+   * rescaled to Wh in the card to match the display unit). When provided,
+   * the "Today" period renders these real bars instead of the mock shape.
+   */
+  liveTodayHourly?: FleetEnergyTodayResponse | null;
 };
 
 type Period = 'today' | 'week' | 'month' | 'year' | 'total' | 'custom';
@@ -71,6 +78,7 @@ function useChartColors(): { chg: string; dschg: string } {
 export function EnergyFlowCard({
   chargingWhToday,
   dischargingWhToday,
+  liveTodayHourly,
 }: Props) {
   const theme = useTheme();
   const { chg: CHG_COLOR, dschg: DSCHG_COLOR } = useChartColors();
@@ -85,11 +93,12 @@ export function EnergyFlowCard({
     () =>
       buildSeries(
         period,
-        Math.max(1, chargingWhToday / 1000),
-        Math.max(1, dischargingWhToday / 1000),
+        Math.max(1, chargingWhToday),
+        Math.max(1, dischargingWhToday),
         customRange,
+        liveTodayHourly ?? null,
       ),
-    [period, chargingWhToday, dischargingWhToday, customRange],
+    [period, chargingWhToday, dischargingWhToday, customRange, liveTodayHourly],
   );
 
   const onPickPeriod = (next: Period) => {
@@ -178,22 +187,18 @@ export function EnergyFlowCard({
       <View style={[styles.summary, { backgroundColor: theme.colors.bg }]}>
         <SummaryTile
           label="Energy Charged"
-          value={chargingWhToday / 1000}
-          deltaPct={series.totals.chargingDeltaPct}
+          value={chargingWhToday}
           accent={CHG_COLOR}
           Icon={ArrowUp}
-          comparisonLabel={series.totals.comparisonLabel}
         />
         <View
           style={[styles.summaryDivider, { backgroundColor: theme.colors.border }]}
         />
         <SummaryTile
           label="Energy Discharged"
-          value={dischargingWhToday / 1000}
-          deltaPct={series.totals.dischargingDeltaPct}
+          value={dischargingWhToday}
           accent={DSCHG_COLOR}
           Icon={ArrowDown}
-          comparisonLabel={series.totals.comparisonLabel}
         />
       </View>
 
@@ -341,21 +346,15 @@ function PeriodDropdown({
 function SummaryTile({
   label,
   value,
-  deltaPct,
   accent,
   Icon,
-  comparisonLabel,
 }: {
   label: string;
   value: number;
-  deltaPct: number;
   accent: string;
   Icon: typeof ArrowUp;
-  comparisonLabel: string;
 }) {
   const theme = useTheme();
-  const deltaPositive = deltaPct >= 0;
-  const DeltaIcon = deltaPositive ? ArrowUp : ArrowDown;
   return (
     <View style={styles.summaryTile}>
       <View
@@ -382,18 +381,7 @@ function SummaryTile({
             {formatNumber(value)}
           </Text>
           <Text style={[styles.summaryUnit, { color: theme.colors.textSecondary }]}>
-            kWh
-          </Text>
-        </View>
-        <View style={styles.summaryDeltaRow}>
-          <DeltaIcon size={11} color={accent} strokeWidth={2.8} />
-          <Text style={[styles.summaryDelta, { color: accent }]}>
-            {Math.abs(deltaPct).toFixed(1)}%
-          </Text>
-          <Text
-            style={[styles.summaryDeltaHint, { color: theme.colors.textMuted }]}
-          >
-            {comparisonLabel}
+            Wh
           </Text>
         </View>
       </View>
@@ -474,7 +462,7 @@ function EnergyBarChart({ series }: { series: EnergySeries }) {
       {/* Legend */}
       <View style={styles.legend}>
         <Text style={[styles.axisHint, { color: theme.colors.textMuted }]}>
-          Energy (kWh)
+          Energy (Wh)
         </Text>
         <View style={styles.legendItems}>
           <LegendDot color={CHG_COLOR} label="Charging" />
@@ -670,15 +658,17 @@ function buildSeries(
   liveChargingKwh: number,
   liveDischargingKwh: number,
   customRange: { start: Date; end: Date } | null,
+  liveTodayHourly: FleetEnergyTodayResponse | null,
 ): EnergySeries {
   switch (period) {
     case 'today':
+      if (liveTodayHourly) return buildLiveTodayHourlySeries(liveTodayHourly);
       return buildHourlySeries({
         seed: 1,
-        totalCharging: clampAtLeast(902, liveChargingKwh),
-        totalDischarging: clampAtLeast(898, liveDischargingKwh),
-        prevCharging: 802,
-        prevDischarging: 979,
+        totalCharging: clampAtLeast(902_000, liveChargingKwh),
+        totalDischarging: clampAtLeast(898_000, liveDischargingKwh),
+        prevCharging: 802_000,
+        prevDischarging: 979_000,
         comparisonLabel: 'vs yesterday',
       });
     case 'week': {
@@ -691,10 +681,10 @@ function buildSeries(
         days: 7,
         xAxisLabel: `${format(weekStart, 'MMM d')} – ${format(weekEnd, 'MMM d')}`,
         formatTick: (i) => format(addDays(weekStart, i), 'EEEEEE'),
-        totalCharging: 5_940,
-        totalDischarging: 5_810,
-        prevCharging: 5_620,
-        prevDischarging: 6_050,
+        totalCharging: 5_940_000,
+        totalDischarging: 5_810_000,
+        prevCharging: 5_620_000,
+        prevDischarging: 6_050_000,
         comparisonLabel: 'vs previous week',
       });
     }
@@ -704,10 +694,10 @@ function buildSeries(
         days: 30,
         xAxisLabel: 'Day of month',
         formatTick: (i) => `D${i + 1}`,
-        totalCharging: 27_540,
-        totalDischarging: 27_120,
-        prevCharging: 26_180,
-        prevDischarging: 26_790,
+        totalCharging: 27_540_000,
+        totalDischarging: 27_120_000,
+        prevCharging: 26_180_000,
+        prevDischarging: 26_790_000,
         comparisonLabel: 'vs previous month',
       });
     case 'year':
@@ -716,10 +706,10 @@ function buildSeries(
         days: 12,
         xAxisLabel: 'Month',
         formatTick: (i) => format(new Date(2025, i, 1), 'MMM'),
-        totalCharging: 329_800,
-        totalDischarging: 324_100,
-        prevCharging: 312_550,
-        prevDischarging: 327_050,
+        totalCharging: 329_800_000,
+        totalDischarging: 324_100_000,
+        prevCharging: 312_550_000,
+        prevDischarging: 327_050_000,
         comparisonLabel: 'vs previous year',
       });
     case 'total':
@@ -728,10 +718,10 @@ function buildSeries(
         days: 8,
         xAxisLabel: 'Year',
         formatTick: (i) => `Y${i + 1}`,
-        totalCharging: 1_240_000,
-        totalDischarging: 1_228_500,
-        prevCharging: 1_050_000,
-        prevDischarging: 1_089_300,
+        totalCharging: 1_240_000_000,
+        totalDischarging: 1_228_500_000,
+        prevCharging: 1_050_000_000,
+        prevDischarging: 1_089_300_000,
         comparisonLabel: 'lifetime',
       });
     case 'custom':
@@ -740,10 +730,10 @@ function buildSeries(
         // Haven't picked a range yet — mimic "today" so the UI isn't empty.
         return buildHourlySeries({
           seed: 5,
-          totalCharging: clampAtLeast(902, liveChargingKwh),
-          totalDischarging: clampAtLeast(898, liveDischargingKwh),
-          prevCharging: 802,
-          prevDischarging: 979,
+          totalCharging: clampAtLeast(902_000, liveChargingKwh),
+          totalDischarging: clampAtLeast(898_000, liveDischargingKwh),
+          prevCharging: 802_000,
+          prevDischarging: 979_000,
           comparisonLabel: 'vs yesterday',
         });
       }
@@ -762,10 +752,10 @@ function buildSeries(
           d.setDate(d.getDate() + i);
           return format(d, 'M/d');
         },
-        totalCharging: Math.round(65 * days),
-        totalDischarging: Math.round(62 * days),
-        prevCharging: Math.round(60 * days),
-        prevDischarging: Math.round(65 * days),
+        totalCharging: Math.round(65_000 * days),
+        totalDischarging: Math.round(62_000 * days),
+        prevCharging: Math.round(60_000 * days),
+        prevDischarging: Math.round(65_000 * days),
         comparisonLabel: 'vs previous range',
       });
     }
@@ -780,6 +770,55 @@ type HourlyConfig = {
   prevDischarging: number;
   comparisonLabel: string;
 };
+
+/**
+ * Build the 24-hour series straight from the live `/me/fleet-energy/today`
+ * payload — no mock smoothing, no scaling shape. The backend returns kWh;
+ * we multiply × 1000 because the rest of this card renders in Wh.
+ *
+ * Delta vs yesterday is not in the payload, so it's left at 0.
+ */
+function buildLiveTodayHourlySeries(
+  live: FleetEnergyTodayResponse,
+): EnergySeries {
+  const byHour = new Map<
+    number,
+    { chargingKwh: number; dischargingKwh: number }
+  >();
+  for (const p of live.hourlyPoints) {
+    byHour.set(p.hour, {
+      chargingKwh: p.chargingKwh,
+      dischargingKwh: p.dischargingKwh,
+    });
+  }
+
+  const points: EnergyPoint[] = range(24).map((h) => {
+    const row = byHour.get(h);
+    return {
+      t: format(new Date(2025, 0, 1, h), 'h a'),
+      charging: row ? row.chargingKwh * 1000 : 0,
+      discharging: row ? row.dischargingKwh * 1000 : 0,
+    };
+  });
+
+  const peak = Math.max(
+    ...points.map((p) => Math.max(p.charging, p.discharging)),
+    1,
+  );
+
+  return {
+    points,
+    xAxisLabel: 'Hour of day',
+    yMax: niceCeil(peak),
+    totals: {
+      charging: live.totalChargingKwh * 1000,
+      discharging: live.totalDischargingKwh * 1000,
+      chargingDeltaPct: 0,
+      dischargingDeltaPct: 0,
+      comparisonLabel: 'vs yesterday',
+    },
+  };
+}
 
 function buildHourlySeries(c: HourlyConfig): EnergySeries {
   const hours = 24;
@@ -1074,20 +1113,6 @@ const styles = StyleSheet.create({
   summaryUnit: {
     fontSize: 12,
     fontWeight: '700',
-  },
-  summaryDeltaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  summaryDelta: {
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  summaryDeltaHint: {
-    fontSize: 11,
-    fontWeight: '500',
   },
 
   // Chart

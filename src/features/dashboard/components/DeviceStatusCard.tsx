@@ -11,10 +11,17 @@ import {
 
 import { Card } from '@/components/Card';
 import { useTheme } from '@/theme';
-import type { FleetSummary } from '@/hooks/useFleetSummary';
+
+export type DeviceStatusBreakdown = {
+  charging: number;
+  discharging: number;
+  idle: number;
+  offline: number;
+};
 
 type Props = {
-  summary: FleetSummary;
+  totalDevices: number;
+  statusBreakdown: DeviceStatusBreakdown;
   onViewAll?: () => void;
 };
 
@@ -38,10 +45,14 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
  * the legend; only non-zero values render as ring segments. Center shows the
  * total device count.
  */
-export function DeviceStatusCard({ summary, onViewAll }: Props) {
+export function DeviceStatusCard({
+  totalDevices,
+  statusBreakdown,
+  onViewAll,
+}: Props) {
   const theme = useTheme();
-  const sb = summary.statusBreakdown;
-  const total = summary.totalDevices;
+  const sb = statusBreakdown;
+  const total = totalDevices;
 
   const entries = useMemo(() => {
     return (

@@ -29,8 +29,10 @@ import type {
 export type RawBmsTelemetry = {
   bms_id?: string;
   alert_status?: string;
+  cb_status?: string;
   cell_status?: string;
   cell_temperature?: string;
+  cell_voltage?: string;
   charging_ah?: string;
   discharging_ah?: string;
   cycles?: string;
@@ -179,6 +181,8 @@ export function parseTelemetry(raw: RawBmsTelemetry, opts: ParseOptions): Custom
   const chargingWhToday = Math.round(chargingAh * nominalPackV);
   const dischargingWhToday = Math.round(dischargingAh * nominalPackV);
 
+  const cellVoltages = splitUnderscoreNumbers(raw.cell_voltage);
+
   return {
     plantId: opts.plantId,
     at: iso,
@@ -195,6 +199,10 @@ export function parseTelemetry(raw: RawBmsTelemetry, opts: ParseOptions): Custom
 
     maxTempC: maxOrFallback(splitUnderscoreNumbers(raw.cell_temperature), 0),
     minTempC: minOrFallback(splitUnderscoreNumbers(raw.cell_temperature), 0),
+
+    totalCells: cellVoltages.length,
+    avgVoltage: avgOrFallback(cellVoltages, 0),
+    cbStatus: (raw.cb_status ?? '').toString(),
 
     alert: decodeAlertCode(raw.alert_status),
     fet: decodeFetStatus(raw.fet_status),
@@ -216,9 +224,15 @@ export type BackendBatteryRaw = {
   fetStatus?: string;
   cellVoltages?: number[];
   cellTemperatures?: number[];
-  // Underscore-packed fallback (sent by the WS push payload from the SQL NOTIFY
-  // trigger, which only has access to the raw TEXT column on battery_pack_data).
+  // Underscore-packed fallback. The REST DashboardLiveDto and the WS push from
+  // the SQL NOTIFY trigger both forward the raw TEXT column on
+  // battery_pack_data; the customer app parses it client-side.
   cellTemperature?: string;
+  cellVoltage?: string;
+  // The REST DashboardLiveDto names this `cellBalanceStatus`; older WS payloads
+  // (and the raw entity DTO) call it `cbStatus`. Accept both.
+  cellBalanceStatus?: string;
+  cbStatus?: string;
   // Pre-computed min/max sent by the REST DashboardLiveDto. BigDecimals
   // arrive as numbers or numeric strings depending on Jackson config.
   maxTemp?: number | string | null;
@@ -259,6 +273,14 @@ export function parseBackendData(
     ? toNum(raw.minTemp, 0)
     : minOrFallback(cellTemps, 0);
 
+  // REST DashboardLiveDto sends `cellVoltages` as a parsed array; the WS
+  // payload from SQL NOTIFY only has access to the raw TEXT column and falls
+  // back to underscore-packed `cellVoltage`.
+  const cellVoltages =
+    raw.cellVoltages && raw.cellVoltages.length > 0
+      ? raw.cellVoltages
+      : splitUnderscoreNumbers(raw.cellVoltage);
+
   return {
     plantId: opts.plantId,
     at: iso,
@@ -275,6 +297,10 @@ export function parseBackendData(
 
     maxTempC,
     minTempC,
+
+    totalCells: cellVoltages.length,
+    avgVoltage: avgOrFallback(cellVoltages, 0),
+    cbStatus: (raw.cellBalanceStatus ?? raw.cbStatus ?? '').toString(),
 
     alert: decodeAlertCode(raw.alertStatus),
     fet: decodeFetStatus(raw.fetStatus),
@@ -315,4 +341,10 @@ function maxOrFallback(arr: number[], fallback: number): number {
 
 function minOrFallback(arr: number[], fallback: number): number {
   return arr.length > 0 ? Math.min(...arr) : fallback;
+}
+
+function avgOrFallback(arr: number[], fallback: number): number {
+  if (arr.length === 0) return fallback;
+  const sum = arr.reduce((a, b) => a + b, 0);
+  return Math.round((sum / arr.length) * 1000) / 1000;
 }

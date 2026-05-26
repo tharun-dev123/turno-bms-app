@@ -19,12 +19,14 @@ import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
 import { Skeleton } from '@/components/Skeleton';
 import { useDeviceLatest, useDevices } from '@/hooks/useBackendDevices';
+import { useFleetEnergyToday } from '@/hooks/useFleetEnergyToday';
 import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { usePlantStore } from '@/store/plantStore';
 import { useTheme } from '@/theme';
 import type { Plant } from '@/types/domain';
 
 import { BatteryStatusHero } from '@/features/overview/components/BatteryStatusHero';
+import { CellBalanceStatusCard } from '@/features/overview/components/CellBalanceStatusCard';
 import { EnergyFlowCard } from '@/features/overview/components/EnergyFlowCard';
 import { FlowGraphCard } from '@/features/overview/components/FlowGraphCard';
 import { TemperatureDualCard } from '@/features/overview/components/TemperatureDualCard';
@@ -64,6 +66,8 @@ export function DeviceScreen() {
     isLoading: telemetryLoading,
     awaiting: awaitingFirstReading,
   } = useDeviceLatest(active?.id);
+
+  const { energy: fleetEnergyToday } = useFleetEnergyToday();
 
   const onSwitchDevice = async (id: string) => {
     await setCurrent(id);
@@ -126,9 +130,6 @@ export function DeviceScreen() {
         ) : (
           <>
             <View style={styles.sectionSpacer} />
-            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
-
-            <View style={styles.sectionSpacer} />
             <Card style={{ paddingVertical: 20 }}>
               <BatteryStatusHero
                 soc={telemetry.soc}
@@ -149,6 +150,21 @@ export function DeviceScreen() {
             <EnergyFlowCard
               chargingWhToday={telemetry.chargingWhToday}
               dischargingWhToday={telemetry.dischargingWhToday}
+              liveTodayHourly={fleetEnergyToday}
+            />
+
+            {/* FlowGraphCard hidden from the Device tab — keep the import and
+                component intact so it can be re-enabled later.
+            <View style={styles.sectionSpacerLarge} />
+            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
+            */}
+
+            <View style={styles.sectionSpacerLarge} />
+            <CellBalanceStatusCard
+              cbStatus={telemetry.cbStatus}
+              totalCells={telemetry.totalCells}
+              avgVoltage={telemetry.avgVoltage}
+              soc={telemetry.soc}
             />
           </>
         )}
