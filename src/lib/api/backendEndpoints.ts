@@ -33,12 +33,15 @@ export type BackendBatteryData = {
   alertStatus?: string;
   cellStatus?: string;
   cbStatus?: string;
+  cellBalanceStatus?: string;
   fetStatus?: string;
   fetTemperature?: string;
   tempStatus?: string;
   immobilization?: string;
   cellVoltages?: number[];
   cellTemperatures?: number[];
+  cellVoltage?: string;
+  cellTemperature?: string;
   deviceDate?: string;
   deviceTime?: string;
   serverTime?: string;
