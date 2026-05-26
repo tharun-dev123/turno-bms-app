@@ -19,6 +19,7 @@ export type CellBalanceStatusCardProps = {
 };
 
 const BALANCING_FG = '#16A34A';
+const BALANCED_FG = '#2F6BF5';
 const TICK_BLUE = '#2F6BF5';
 const TICK_TEAL = '#14B8A6';
 const TICK_GREEN = '#22C55E';
@@ -52,12 +53,12 @@ export function CellBalanceStatusCard({
           <Text
             style={[
               styles.dialValue,
-              { color: balancing ? BALANCING_FG : theme.colors.textMuted },
+              { color: balancing ? BALANCING_FG : BALANCED_FG },
             ]}
             numberOfLines={1}
             adjustsFontSizeToFit
           >
-            {balancing ? 'BALANCING' : 'NOT BALANCING'}
+            {balancing ? 'BALANCING' : 'BALANCED'}
           </Text>
         </View>
       </View>
