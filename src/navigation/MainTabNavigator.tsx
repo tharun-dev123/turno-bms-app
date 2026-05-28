@@ -5,6 +5,7 @@ import { DashboardScreen } from '@/features/dashboard/screens/DashboardScreen';
 import { DeviceScreen } from '@/features/device/screens/DeviceScreen';
 import { ProfileTabScreen } from '@/features/profile/screens/ProfileTabScreen';
 import { useEnsureCurrentPlant } from '@/hooks/useEnsureCurrentPlant';
+import { useAuthStore } from '@/store/authStore';
 import { useTheme } from '@/theme';
 
 import type { MainTabParamList } from './types';
@@ -22,10 +23,17 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
  */
 export function MainTabNavigator() {
   const theme = useTheme();
+  // Keying the navigator by the authenticated user forces a fresh mount on
+  // every sign-in, so the tab state from a previous session (e.g. Profile,
+  // where the Sign Out button lives) cannot bleed into the new session.
+  const authUuid = useAuthStore((s) => s.authUuid);
   // Auto-select the first plant so every tab can rely on `useCurrentPlant()`.
   useEnsureCurrentPlant();
   return (
     <Tab.Navigator
+      key={authUuid ?? 'guest'}
+      initialRouteName="Dashboard"
+      backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: theme.colors.brand,

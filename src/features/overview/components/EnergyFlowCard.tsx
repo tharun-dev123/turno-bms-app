@@ -488,12 +488,12 @@ function EnergyBarChart({ series }: { series: EnergySeries }) {
             </Defs>
 
             {/* Y gridlines + labels */}
-            {geom.yTickValues.map((v) => {
+            {geom.yTickValues.map((v, i) => {
               const yy = geom.y(v);
               const isZero = v === 0;
               return (
                 <GridRow
-                  key={v}
+                  key={`y-${i}`}
                   v={v}
                   yy={yy}
                   widthRight={width - PAD_RIGHT}

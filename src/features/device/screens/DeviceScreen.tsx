@@ -153,12 +153,6 @@ export function DeviceScreen() {
               liveTodayHourly={fleetEnergyToday}
             />
 
-            {/* FlowGraphCard hidden from the Device tab — keep the import and
-                component intact so it can be re-enabled later.
-            <View style={styles.sectionSpacerLarge} />
-            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
-            */}
-
             <View style={styles.sectionSpacerLarge} />
             <CellBalanceStatusCard
               cbStatus={telemetry.cbStatus}
@@ -166,6 +160,9 @@ export function DeviceScreen() {
               avgVoltage={telemetry.avgVoltage}
               soc={telemetry.soc}
             />
+
+            <View style={styles.sectionSpacerLarge} />
+            <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
           </>
         )}
       </ScrollView>
