@@ -19,7 +19,24 @@
       "Bash(xargs '-I{}' sh -c 'f=$\\(basename \"$\\(dirname \"{}\"\\)\"\\); echo \"$f\"')",
       "Bash(sips -g pixelWidth -g pixelHeight /Users/vtharun/dev/battery-app/assets/brand/turnovolt-logo.png)",
       "Bash(echo \"EXIT:$?\")",
-      "Bash(git checkout *)"
+      "Bash(git checkout *)",
+      "Read(//Applications/Google Chrome.app/**)",
+      "Bash(curl -s -o /dev/null -w \"HTTP %{http_code}\\\\n\" http://localhost:8081)",
+      "Bash(npx --no-install playwright --version)",
+      "Read(//Users/vtharun/Library/Caches/**)",
+      "Bash('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless --disable-gpu --no-sandbox --hide-scrollbars --window-size=430,932 --screenshot=/tmp/battery-app.png --virtual-time-budget=8000 http://localhost:8081)",
+      "Bash(echo \"exit=$?\")",
+      "Read(//Users/vtharun/Library/Android/**)",
+      "Read(//Users/vtharun/Android/**)",
+      "Bash(mdfind -name \"platform-tools\")",
+      "Read(//Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/**)",
+      "Read(//Applications/Android Studio.app/**)",
+      "Bash(sysctl kern.hv_support)",
+      "Read(//Users/vtharun/.android/avd/**)",
+      "Bash(~/Library/Android/sdk/platform-tools/adb devices *)",
+      "Bash(grep -nA4 \"splash\" app.json)",
+      "Bash(git check-ignore *)",
+      "Bash(sed -n '1,25p' android/app/src/main/res/values/styles.xml)"
     ]
   }
 }
