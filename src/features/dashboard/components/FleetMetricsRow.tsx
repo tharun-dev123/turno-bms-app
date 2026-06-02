@@ -22,7 +22,9 @@ type Props = {
 export function FleetMetricsRow({ summary, onViewAlerts }: Props) {
   return (
     <View style={styles.wrap}>
-      <TempCard summary={summary} />
+      {/* Temperature Overview card hidden: values are mock data (hashed from
+          plant id), not real telemetry. Re-enable once a live source exists. */}
+      {/* <TempCard summary={summary} /> */}
       <AlertsCard summary={summary} onViewAlerts={onViewAlerts} />
     </View>
   );

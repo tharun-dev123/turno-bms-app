@@ -23,7 +23,8 @@
     ],
     "extra": {
       "USE_MOCKS": "1",
-      "API_BASE_URL": "https://api.turno.example/v1"
+      "API_BASE_URL": "https://api.turno.example/v1",
+      "OTP_BASE_URL": "https://non-prod-backend.turnocloud.com"
     }
   }
 }

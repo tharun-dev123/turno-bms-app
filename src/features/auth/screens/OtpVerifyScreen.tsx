@@ -17,12 +17,14 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ArrowRight, Clock, User2 } from 'lucide-react-native';
 
 import { BrandLogo } from '@/components/BrandLogo';
-import { requestOtp, verifyOtp } from '@/lib/api/endpoints';
+import { initiateOtp, verifyOtp } from '@/lib/api/otpService';
+import { otpLogin } from '@/lib/api/backendEndpoints';
+import { BackendError } from '@/lib/api/backendClient';
 import { useAuthStore } from '@/store/authStore';
 import type { AuthStackParamList } from '@/navigation/types';
 
-type Nav = NativeStackNavigationProp<AuthStackParamList, 'OtpVerify'>;
 type Rt = RouteProp<AuthStackParamList, 'OtpVerify'>;
+type Nav = NativeStackNavigationProp<AuthStackParamList, 'OtpVerify'>;
 
 const RESEND_TOTAL_SEC = 60;
 const OTP_LEN = 6;
@@ -36,39 +38,48 @@ const TEXT_PRIMARY = '#0E1A24';
 const TEXT_BODY = '#5B6673';
 
 export function OtpVerifyScreen() {
-  const nav = useNavigation<Nav>();
   const route = useRoute<Rt>();
+  const nav = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
-  const { phone, dial, requestId: initialRequestId } = route.params;
+  const { phone, dial } = route.params;
 
-  const setSession = useAuthStore((s) => s.setSession);
+  const setBackendSession = useAuthStore((s) => s.setBackendSession);
 
-  const [requestId, setRequestId] = useState(initialRequestId);
-  const [digits, setDigits] = useState<string[]>(() => Array(OTP_LEN).fill(''));
+  // The OTP service keys everything off the mobile number — initiate and verify
+  // must use the exact same string.
+  const mobile = `${dial}${phone.slice(-10)}`;
+
+  // The 6-digit code is a single string — the one source of truth. The boxes
+  // below are just a visual rendering of it, so there is no per-box state to
+  // keep in sync and Backspace deletes characters natively.
+  const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [resendSec, setResendSec] = useState(RESEND_TOTAL_SEC);
   const [resending, setResending] = useState(false);
-  const inputRefs = useRef<Array<TextInput | null>>([]);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [resendNonce, setResendNonce] = useState(0);
+  const inputRef = useRef<TextInput | null>(null);
 
+  // Resend countdown — restarts whenever resendNonce changes (i.e. on resend)
+  // and stops itself once it reaches zero.
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setResendSec((s) => (s > 0 ? s - 1 : 0));
+    const id = setInterval(() => {
+      setResendSec((s) => {
+        if (s <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return s - 1;
+      });
     }, 1000);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [requestId]);
+    return () => clearInterval(id);
+  }, [resendNonce]);
 
   useEffect(() => {
-    // autofocus first box on mount
-    const t = setTimeout(() => inputRefs.current[0]?.focus(), 120);
+    // autofocus the code input on mount
+    const t = setTimeout(() => inputRef.current?.focus(), 120);
     return () => clearTimeout(t);
   }, []);
-
-  const code = digits.join('');
 
   const submit = useCallback(
     async (overrideCode?: string) => {
@@ -80,68 +91,51 @@ export function OtpVerifyScreen() {
       setError(null);
       setLoading(true);
       try {
-        const { token, user } = await verifyOtp(requestId, value);
-        if (!user.name) {
-          nav.replace('ProfileSetup', { token, user });
-        } else {
-          await setSession(token, user);
-        }
+        // 1) Verify the OTP against the Turno /otp/v2 service.
+        await verifyOtp(mobile, value);
+        // 2) Exchange the verified mobile for a battery-backend session JWT.
+        const session = await otpLogin(mobile);
+        // 3) Store the session — flips RootNavigator from Auth → Main.
+        await setBackendSession({
+          token: session.token,
+          role: session.role,
+          uuid: session.uuid,
+        });
       } catch (e) {
+        if (e instanceof BackendError && e.status === 404) {
+          setLoading(false);
+          nav.navigate('Welcome', { phone: mobile });
+          return;
+        }
         setError((e as Error).message || 'Invalid code. Please try again.');
       } finally {
         setLoading(false);
       }
     },
-    [code, requestId, setSession, nav],
+    [code, mobile, nav, setBackendSession],
   );
 
-  const setDigitAt = (idx: number, raw: string) => {
-    // Support paste of full code
-    const cleaned = raw.replace(/\D/g, '');
-    if (cleaned.length > 1) {
-      const next = cleaned.slice(0, OTP_LEN).split('');
-      const padded: string[] = Array(OTP_LEN).fill('');
-      for (let i = 0; i < next.length; i++) padded[i] = next[i] ?? '';
-      setDigits(padded);
-      const lastIdx = Math.min(next.length, OTP_LEN) - 1;
-      inputRefs.current[Math.min(lastIdx + 1, OTP_LEN - 1)]?.focus();
-      if (next.length === OTP_LEN) void submit(padded.join(''));
-      if (error) setError(null);
-      return;
-    }
-    const char = cleaned.slice(-1);
-    const nextDigits = [...digits];
-    nextDigits[idx] = char;
-    setDigits(nextDigits);
+  // A single hidden input owns the whole code, so typing, pasting and — most
+  // importantly — Backspace all behave natively across every digit. (The old
+  // six-input design juggled focus on each keypress, which was unreliable:
+  // Backspace would only clear one box and then get stuck.)
+  const onChangeCode = (raw: string) => {
+    const cleaned = raw.replace(/\D/g, '').slice(0, OTP_LEN);
+    setCode(cleaned);
     if (error) setError(null);
-    if (char && idx < OTP_LEN - 1) {
-      inputRefs.current[idx + 1]?.focus();
-    }
-    if (!nextDigits.includes('') && nextDigits.join('').length === OTP_LEN) {
-      void submit(nextDigits.join(''));
-    }
-  };
-
-  const onKeyPress = (idx: number, key: string) => {
-    if (key === 'Backspace' && !digits[idx] && idx > 0) {
-      inputRefs.current[idx - 1]?.focus();
-      const next = [...digits];
-      next[idx - 1] = '';
-      setDigits(next);
-    }
+    if (cleaned.length === OTP_LEN) void submit(cleaned);
   };
 
   const resend = async () => {
     if (resendSec > 0 || resending) return;
     setResending(true);
     try {
-      const fullPhone = `${dial}${phone.slice(-10)}`;
-      const { requestId: nextId } = await requestOtp(fullPhone);
-      setRequestId(nextId);
-      setDigits(Array(OTP_LEN).fill(''));
+      await initiateOtp(mobile);
+      setCode('');
       setError(null);
       setResendSec(RESEND_TOTAL_SEC);
-      inputRefs.current[0]?.focus();
+      setResendNonce((n) => n + 1);
+      inputRef.current?.focus();
     } catch (e) {
       setError((e as Error).message || 'Unable to resend OTP.');
     } finally {
@@ -177,9 +171,10 @@ export function OtpVerifyScreen() {
 
           {/* OTP card */}
           <View style={styles.card}>
-            <View style={styles.otpRow}>
-              {digits.map((d, i) => {
-                const focused = d === '' && digits.slice(0, i).every((x) => x !== '');
+            <Pressable style={styles.otpRow} onPress={() => inputRef.current?.focus()}>
+              {Array.from({ length: OTP_LEN }, (_, i) => {
+                const d = code.charAt(i);
+                const focused = i === code.length && code.length < OTP_LEN;
                 return (
                   <View
                     key={i}
@@ -194,25 +189,25 @@ export function OtpVerifyScreen() {
                     ) : (
                       <View style={styles.otpDot} />
                     )}
-                    <TextInput
-                      ref={(el) => {
-                        inputRefs.current[i] = el;
-                      }}
-                      value={d}
-                      onChangeText={(v) => setDigitAt(i, v)}
-                      onKeyPress={(e) => onKeyPress(i, e.nativeEvent.key)}
-                      keyboardType="number-pad"
-                      style={styles.otpInput}
-                      maxLength={OTP_LEN}
-                      textContentType="oneTimeCode"
-                      autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
-                      caretHidden
-                      selectTextOnFocus
-                    />
                   </View>
                 );
               })}
-            </View>
+
+              {/* Single hidden input that owns the entire code. It sits on top
+                  of the boxes (transparent text) so Backspace deletes digits
+                  natively, right-to-left, with no per-box focus juggling. */}
+              <TextInput
+                ref={inputRef}
+                value={code}
+                onChangeText={onChangeCode}
+                keyboardType="number-pad"
+                style={styles.codeInput}
+                maxLength={OTP_LEN}
+                textContentType="oneTimeCode"
+                autoComplete={Platform.OS === 'android' ? 'sms-otp' : 'one-time-code'}
+                caretHidden
+              />
+            </Pressable>
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -360,15 +355,14 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#8A94A6',
   },
-  otpInput: {
+  codeInput: {
+    // Transparent input layered over the full row of boxes; captures all
+    // keystrokes (incl. Backspace) while the boxes above render the digits.
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    textAlign: 'center',
-    fontSize: 22,
-    fontWeight: '800',
     color: 'transparent',
   },
   errorText: {

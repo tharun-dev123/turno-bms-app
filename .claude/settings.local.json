@@ -36,7 +36,14 @@
       "Bash(~/Library/Android/sdk/platform-tools/adb devices *)",
       "Bash(grep -nA4 \"splash\" app.json)",
       "Bash(git check-ignore *)",
-      "Bash(sed -n '1,25p' android/app/src/main/res/values/styles.xml)"
+      "Bash(sed -n '1,25p' android/app/src/main/res/values/styles.xml)",
+      "Bash(node -e ' *)",
+      "Bash(curl -s -i -H \"expo-platform: android\" \"http://127.0.0.1:8081/_expo/link?choice=expo-dev-client\")",
+      "Bash(curl -s -i -H \"expo-platform: android\" \"http://127.0.0.1:8081/_expo/link?choice=expo-go\")",
+      "Bash(curl -s -H \"expo-platform: android\" \"http://127.0.0.1:8081/_expo/loading?platform=android\")",
+      "Bash(cd *)",
+      "mcp__ide__getDiagnostics",
+      "Bash(grep -rniE \"temperature overview|temp.{0,10}high|temp.{0,10}low|tempHigh|tempLow|highTemp|lowTemp\" src)"
     ]
   }
 }

@@ -1,5 +1,12 @@
-import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  InteractionManager,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { AppHeader } from '@/components/AppHeader';
 import { Skeleton } from '@/components/Skeleton';
@@ -33,6 +40,28 @@ export function DashboardScreen() {
   const scrollRef = useRef<ScrollView>(null);
   useResetScrollOnTab(scrollRef);
 
+  const userScrolledRef = useRef(false);
+  const scrollToTop = useCallback(() => {
+    if (userScrolledRef.current) return;
+    scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+    requestAnimationFrame(() => {
+      if (!userScrolledRef.current) {
+        scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+      }
+    });
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      userScrolledRef.current = false;
+      scrollToTop();
+      const interaction = InteractionManager.runAfterInteractions(scrollToTop);
+      return () => interaction.cancel();
+    }, [scrollToTop]),
+  );
+  useEffect(() => {
+    scrollToTop();
+  }, [totals, summary, energy, scrollToTop]);
+
   const showingTotalsSkeleton = totalsLoading && !totals;
   const showingSummarySkeleton = summaryLoading && !summary;
   const showingEnergySkeleton = energyLoading && !energy;
@@ -44,6 +73,10 @@ export function DashboardScreen() {
         ref={scrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        onContentSizeChange={scrollToTop}
+        onScrollBeginDrag={() => {
+          userScrolledRef.current = true;
+        }}
       >
         <View style={styles.headerBlock}>
           <Text style={[styles.title, { color: theme.colors.textPrimary }]}>

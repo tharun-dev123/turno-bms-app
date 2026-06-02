@@ -43,7 +43,6 @@ type FieldErrors = Partial<{
   name: string;
   email: string;
   address: string;
-  altPhone: string;
 }>;
 
 export function ProfileSetupScreen() {
@@ -56,7 +55,6 @@ export function ProfileSetupScreen() {
   const [name, setName] = useState(user.name ?? '');
   const [email, setEmail] = useState(user.email ?? '');
   const [address, setAddress] = useState(user.address ?? '');
-  const [altPhone, setAltPhone] = useState(user.altPhone ?? '');
   const [notifications, setNotifications] = useState<boolean>(
     user.notificationsEnabled ?? true,
   );
@@ -65,7 +63,7 @@ export function ProfileSetupScreen() {
   const [loading, setLoading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [focusedField, setFocusedField] = useState<
-    'name' | 'email' | 'address' | 'altPhone' | null
+    'name' | 'email' | 'address' | null
   >(null);
   const focusHandlers = (field: NonNullable<typeof focusedField>) => ({
     onFocus: () => setFocusedField(field),
@@ -78,13 +76,11 @@ export function ProfileSetupScreen() {
     name: 0,
     email: 0,
     address: 0,
-    altPhone: 0,
   });
   const inputRefs = useRef<Record<keyof FieldErrors, TextInput | null>>({
     name: null,
     email: null,
     address: null,
-    altPhone: null,
   });
   const registerLayout =
     (field: keyof FieldErrors) => (e: LayoutChangeEvent) => {
@@ -107,10 +103,6 @@ export function ProfileSetupScreen() {
     if (email.trim() && !EMAIL_RE.test(email.trim())) {
       out.email = 'Enter a valid email address.';
     }
-    const altDigits = altPhone.replace(/\D/g, '');
-    if (altPhone.trim() && altDigits.length !== 10) {
-      out.altPhone = 'Alternate number must be 10 digits.';
-    }
     return out;
   };
 
@@ -120,7 +112,7 @@ export function ProfileSetupScreen() {
       setErrors(fieldErrors);
       setSubmitError(null);
       // Scroll to the first invalid field and focus it.
-      const order: (keyof FieldErrors)[] = ['name', 'email', 'address', 'altPhone'];
+      const order: (keyof FieldErrors)[] = ['name', 'email', 'address'];
       const firstInvalid = order.find((f) => fieldErrors[f]);
       if (firstInvalid) {
         const y = fieldOffsets.current[firstInvalid] ?? 0;
@@ -143,7 +135,6 @@ export function ProfileSetupScreen() {
         name: name.trim(),
         email: email.trim() || undefined,
         address: address.trim() || undefined,
-        altPhone: altPhone.replace(/\D/g, '') || undefined,
         notificationsEnabled: notifications,
       });
     } catch (e) {
@@ -288,44 +279,6 @@ export function ProfileSetupScreen() {
                 errors.address ? styles.inputError : null,
               ]}
             />
-          </View>
-
-          {/* Alternate phone */}
-          <View style={styles.field} onLayout={registerLayout('altPhone')}>
-            <Text style={styles.label}>Alternate Contact Number</Text>
-            <View
-              style={[
-                styles.phoneRow,
-                focusedField === 'altPhone' && !errors.altPhone
-                  ? styles.inputFocused
-                  : null,
-                errors.altPhone ? styles.inputError : null,
-              ]}
-            >
-              <View style={styles.dialBox}>
-                <Text style={styles.dialText}>+91</Text>
-              </View>
-              <View style={styles.phoneDivider} />
-              <TextInput
-                ref={(r) => {
-                  inputRefs.current.altPhone = r;
-                }}
-                value={altPhone}
-                onChangeText={(v) => {
-                  const only = v.replace(/\D/g, '').slice(0, 10);
-                  setAltPhone(only);
-                  clearFieldError('altPhone');
-                }}
-                placeholder="98765 43210"
-                placeholderTextColor={TEXT_MUTED}
-                keyboardType="phone-pad"
-                maxLength={10}
-                returnKeyType="done"
-                {...focusHandlers('altPhone')}
-                style={styles.phoneInput}
-              />
-            </View>
-            {errors.altPhone ? <Text style={styles.errorText}>{errors.altPhone}</Text> : null}
           </View>
 
           {/* Notifications toggle */}
@@ -505,42 +458,6 @@ const styles = StyleSheet.create({
   submitError: {
     textAlign: 'center',
     marginTop: 14,
-  },
-
-  // Alt phone
-  phoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: INPUT_BG,
-    borderRadius: 12,
-    height: 52,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  dialBox: {
-    paddingHorizontal: 16,
-    height: '100%',
-    justifyContent: 'center',
-  },
-  dialText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: TEXT_PRIMARY,
-  },
-  phoneDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#C8D1DC',
-  },
-  phoneInput: {
-    flex: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-    letterSpacing: 1,
-    color: TEXT_PRIMARY,
-    fontWeight: '600',
-    height: '100%',
   },
 
   // Notifications toggle card

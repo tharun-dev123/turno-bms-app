@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import {
   useFocusEffect,
   useNavigation,
@@ -48,6 +48,14 @@ function scrollToTopInstant(node: Scrollable | null | undefined): void {
 export function useResetScrollOnTab(ref: RefObject<unknown>): void {
   const navigation = useNavigation();
 
+  // True until this screen instance has handled its first focus. A freshly
+  // mounted screen (e.g. the Dashboard right after login, or a tab's list
+  // screen the first time its tab is opened) must always start at the top —
+  // independent of the module-scoped tab-name comparison below, which is
+  // shared across screens and survives logout/login. Popping back to an
+  // already-mounted screen does NOT remount it, so its scroll is preserved.
+  const isFirstFocus = useRef(true);
+
   // React Navigation's built-in: handles re-tapping the already-focused tab.
   // We keep it for parity with the standard scroll-to-top UX on tab re-tap.
   useScrollToTop(ref as RefObject<never>);
@@ -82,9 +90,17 @@ export function useResetScrollOnTab(ref: RefObject<unknown>): void {
           ? (tabState.routeNames?.[tabState.index] ?? null)
           : null;
 
-      if (currentTab !== lastFocusedTabName) {
+      // Reset on a tab switch OR on this instance's first focus after mount.
+      // The ref may not be measured on the very first frame, so also schedule
+      // a reset on the next frame to cover async/streaming content.
+      if (isFirstFocus.current || currentTab !== lastFocusedTabName) {
         scrollToTopInstant(ref.current as Scrollable | null);
+        const raf = requestAnimationFrame(() =>
+          scrollToTopInstant(ref.current as Scrollable | null),
+        );
+        isFirstFocus.current = false;
         lastFocusedTabName = currentTab;
+        return () => cancelAnimationFrame(raf);
       }
     }, [navigation, ref]),
   );

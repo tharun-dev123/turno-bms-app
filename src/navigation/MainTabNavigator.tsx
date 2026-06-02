@@ -23,15 +23,12 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
  */
 export function MainTabNavigator() {
   const theme = useTheme();
-  // Keying the navigator by the authenticated user forces a fresh mount on
-  // every sign-in, so the tab state from a previous session (e.g. Profile,
-  // where the Sign Out button lives) cannot bleed into the new session.
-  const authUuid = useAuthStore((s) => s.authUuid);
+  const sessionToken = useAuthStore((s) => s.token);
   // Auto-select the first plant so every tab can rely on `useCurrentPlant()`.
   useEnsureCurrentPlant();
   return (
     <Tab.Navigator
-      key={authUuid ?? 'guest'}
+      key={sessionToken ?? 'guest'}
       initialRouteName="Dashboard"
       backBehavior="initialRoute"
       screenOptions={{

@@ -27,16 +27,21 @@ export type ApiRequest = {
 
 export async function apiFetch<T = unknown>(req: ApiRequest): Promise<T> {
   if (USE_MOCKS) {
+    const mockUrl = buildUrl(API_BASE_URL, req.path, req.params);
+    console.log(`[API] → ${req.method} ${mockUrl} (mock)`, req.body ?? '');
     // Small synthetic latency so UI shows skeletons realistically.
     await sleep(150 + Math.random() * 300);
     const mocked = handleMocked(req);
     if (mocked === undefined) {
+      console.log(`[API] ← ${req.method} ${mockUrl} 501 (no mock handler)`);
       throw new ApiError(`No mock handler for ${req.method} ${req.path}`, 501);
     }
+    console.log(`[API] ← ${req.method} ${mockUrl} (mock)`, mocked);
     return mocked as T;
   }
 
   const url = buildUrl(API_BASE_URL, req.path, req.params);
+  console.log(`[API] → ${req.method} ${url}`, req.body ?? '');
   const res = await fetch(url, {
     method: req.method,
     headers: {
@@ -52,9 +57,12 @@ export async function apiFetch<T = unknown>(req: ApiRequest): Promise<T> {
     } catch {
       // ignore
     }
+    console.log(`[API] ← ${req.method} ${url} ${res.status}`, text);
     throw new ApiError(text || res.statusText, res.status);
   }
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  console.log(`[API] ← ${req.method} ${url} ${res.status}`, data);
+  return data;
 }
 
 function buildUrl(

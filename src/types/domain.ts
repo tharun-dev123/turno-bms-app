@@ -137,7 +137,6 @@ export type User = {
   email?: string;
   avatarUrl?: string;
   address?: string;
-  altPhone?: string;
   language?: Language;
   notificationsEnabled?: boolean;
 };

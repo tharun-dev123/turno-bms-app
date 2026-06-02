@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import { configureBackendAuth } from '@/lib/api/backendClient';
 import { getMe, type MeResponse } from '@/lib/api/backendEndpoints';
+import { queryClient } from '@/lib/api/queryClient';
 import { connectWebSocket, disconnectWebSocket } from '@/lib/api/wsClient';
 import { STORAGE_KEYS, storage } from '@/lib/storage';
 import type { User } from '@/types/domain';
@@ -35,7 +36,6 @@ function meToUser(fallbackUuid: string, me: MeResponse | null): User {
     name: me?.name ?? undefined,
     email: me?.email ?? undefined,
     address: me?.address ?? undefined,
-    altPhone: me?.altPhone ?? undefined,
     avatarUrl: me?.avatarUrl ?? undefined,
   };
 }
@@ -123,6 +123,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       storage.remove(STORAGE_KEYS.authUuid),
       storage.remove(STORAGE_KEYS.currentPlantId),
     ]);
+    queryClient.clear();
     set({ token: null, user: null, role: null, authUuid: null });
   },
 }));

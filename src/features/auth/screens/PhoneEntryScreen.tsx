@@ -16,7 +16,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ArrowRight, User2, Zap } from 'lucide-react-native';
 
 import { BrandLogo } from '@/components/BrandLogo';
-import { requestOtp } from '@/lib/api/endpoints';
+import { initiateOtp } from '@/lib/api/otpService';
 import type { AuthStackParamList } from '@/navigation/types';
 
 type Nav = NativeStackNavigationProp<AuthStackParamList, 'PhoneEntry'>;
@@ -59,8 +59,8 @@ export function PhoneEntryScreen() {
     setError(null);
     setLoading(true);
     try {
-      const { requestId } = await requestOtp(`${DIAL_DEFAULT}${digits}`);
-      nav.navigate('OtpVerify', { phone: digits, dial: DIAL_DEFAULT, requestId });
+      await initiateOtp(`${DIAL_DEFAULT}${digits}`);
+      nav.navigate('OtpVerify', { phone: digits, dial: DIAL_DEFAULT });
     } catch (e) {
       setError((e as Error).message || 'Unable to send OTP. Try again.');
     } finally {

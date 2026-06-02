@@ -134,11 +134,11 @@ export function useFleetSummary(): {
       hourlyPoints.reduce((a, b) => a + b.discharging, 0) / 10,
     );
 
-    // -- Alerts (mock) --
+    // -- Alerts -- no live alerts source yet, so report none.
     const alerts = {
-      total: 3,
-      critical: 1,
-      warning: 2,
+      total: 0,
+      critical: 0,
+      warning: 0,
     };
 
     // -- Overall status --

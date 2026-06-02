@@ -95,13 +95,6 @@ export function ProfileTabScreen() {
             value={user?.address ?? 'Not provided'}
             muted={!user?.address}
           />
-          <Divider />
-          <DetailRow
-            icon={<Phone size={18} color={theme.colors.brand} />}
-            label="Alternate Contact"
-            value={user?.altPhone ? `+91 ${user.altPhone}` : 'Not provided'}
-            muted={!user?.altPhone}
-          />
         </Card>
 
         {/* Appearance / theme toggle */}
