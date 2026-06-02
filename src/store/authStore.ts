@@ -4,6 +4,7 @@ import { configureBackendAuth } from '@/lib/api/backendClient';
 import { getMe, type MeResponse } from '@/lib/api/backendEndpoints';
 import { queryClient } from '@/lib/api/queryClient';
 import { connectWebSocket, disconnectWebSocket } from '@/lib/api/wsClient';
+import { decodeJwt, isJwtExpired, type JwtClaims } from '@/lib/auth/jwt';
 import { STORAGE_KEYS, storage } from '@/lib/storage';
 import type { User } from '@/types/domain';
 
@@ -29,14 +30,43 @@ export type AuthState = {
   signOut: () => Promise<void>;
 };
 
-function meToUser(fallbackUuid: string, me: MeResponse | null): User {
+function trimOrUndefined(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t.length > 0 ? t : undefined;
+}
+
+function roleFromClaims(claims: JwtClaims | null): AuthRole | null {
+  const raw = trimOrUndefined(claims?.role)?.toUpperCase();
+  return raw === 'ADMIN' || raw === 'VENDOR' ? raw : null;
+}
+
+/**
+ * Build the session `User` from the real JWT claims as the identity base,
+ * enriched by the `/me` response (which wins for the richer profile fields it
+ * owns: name / email / address / avatar). No placeholder/mock values — fields
+ * the backend doesn't provide are left `undefined` so the UI can render "—".
+ */
+function buildUser(
+  token: string | null,
+  fallbackUuid: string,
+  me: MeResponse | null,
+  overrides?: Partial<User>,
+): User {
+  const claims = decodeJwt(token);
+  const claimUuid = trimOrUndefined(claims?.uuid) ?? trimOrUndefined(claims?.sub);
+  const claimPhone = trimOrUndefined(claims?.phone) ?? trimOrUndefined(claims?.mobile);
+  const claimName = trimOrUndefined(claims?.name) ?? trimOrUndefined(claims?.username);
+
   return {
-    id: me?.uuid ?? fallbackUuid,
-    phone: me?.phone ?? '',
-    name: me?.name ?? undefined,
-    email: me?.email ?? undefined,
-    address: me?.address ?? undefined,
-    avatarUrl: me?.avatarUrl ?? undefined,
+    id: trimOrUndefined(me?.uuid) ?? claimUuid ?? fallbackUuid,
+    phone: trimOrUndefined(me?.phone) ?? claimPhone ?? overrides?.phone ?? '',
+    name: trimOrUndefined(me?.name) ?? overrides?.name ?? claimName,
+    email: trimOrUndefined(me?.email) ?? overrides?.email ?? trimOrUndefined(claims?.email),
+    address:
+      trimOrUndefined(me?.address) ?? overrides?.address ?? trimOrUndefined(claims?.address),
+    avatarUrl: trimOrUndefined(me?.avatarUrl),
+    notificationsEnabled: overrides?.notificationsEnabled,
   };
 }
 
@@ -56,6 +86,24 @@ export const useAuthStore = create<AuthState>((set) => ({
       storage.get<string>(STORAGE_KEYS.authUuid),
       storage.get<boolean>(STORAGE_KEYS.onboardingDone),
     ]);
+    // A persisted-but-expired JWT must not resurrect a dead session.
+    if (token && isJwtExpired(token)) {
+      await Promise.all([
+        storage.remove(STORAGE_KEYS.authToken),
+        storage.remove(STORAGE_KEYS.currentUser),
+        storage.remove(STORAGE_KEYS.authRole),
+        storage.remove(STORAGE_KEYS.authUuid),
+      ]);
+      set({
+        token: null,
+        user: null,
+        role: null,
+        authUuid: null,
+        onboardingDone: Boolean(onboardingDone),
+        hydrated: true,
+      });
+      return;
+    }
     set({
       token: token ?? null,
       user: user ?? null,
@@ -71,11 +119,20 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   async setSession(token, user) {
+    // Identity is taken from the decoded JWT; the caller-supplied `user`
+    // (e.g. profile-setup fields) only fills the richer profile fields.
+    const claims = decodeJwt(token);
+    const claimUuid =
+      trimOrUndefined(claims?.uuid) ?? trimOrUndefined(claims?.sub) ?? user.id;
+    const role = roleFromClaims(claims);
+    const merged: User = buildUser(token, claimUuid, null, user);
     await Promise.all([
       storage.set(STORAGE_KEYS.authToken, token),
-      storage.set(STORAGE_KEYS.currentUser, user),
+      storage.set(STORAGE_KEYS.currentUser, merged),
+      storage.set(STORAGE_KEYS.authUuid, claimUuid),
+      ...(role ? [storage.set(STORAGE_KEYS.authRole, role)] : []),
     ]);
-    set({ token, user });
+    set({ token, user: merged, authUuid: claimUuid, ...(role ? { role } : {}) });
   },
 
   async setBackendSession({ token, role, uuid }) {
@@ -85,7 +142,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch (err) {
       console.warn('[auth] /me fetch after login failed', err);
     }
-    const user: User = meToUser(uuid, me);
+    const user: User = buildUser(token, uuid, me);
     await Promise.all([
       storage.set(STORAGE_KEYS.authToken, token),
       storage.set(STORAGE_KEYS.currentUser, user),
@@ -106,7 +163,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const me = await getMe(token);
       if (!me) return;
-      const user = meToUser(authUuid ?? me.uuid, me);
+      const user = buildUser(token, authUuid ?? me.uuid, me);
       await storage.set(STORAGE_KEYS.currentUser, user);
       set({ user });
     } catch (err) {

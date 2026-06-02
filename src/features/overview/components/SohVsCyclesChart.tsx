@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, Text, View } from 'react-native';
 import Animated, {
-  cancelAnimation,
   Easing,
   useAnimatedProps,
-  useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, {
@@ -16,106 +13,90 @@ import Svg, {
   LinearGradient,
   Path,
   Stop,
+  Text as SvgText,
 } from 'react-native-svg';
 
 import { useTheme } from '@/theme';
 import type { SohCyclesPoint } from '@/types/domain';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 type Props = {
-  /** Latest SoH (0..100) and total cycles. */
+  /** Latest SoH (0..100) and total cycles — the current real reading. */
   soh: number;
   cycles: number;
-  /** Optional precomputed series. When omitted, a mock declining trail is built. */
+  /**
+   * Real accumulated SoH-vs-cycles history (oldest → newest). Plotted as the
+   * intermediate points of the trend. No fabricated trail — the line is
+   * anchored at start-of-life (0 cycles, 100% SoH) and ends at the current
+   * reading, with these real points in between.
+   */
   data?: SohCyclesPoint[];
   /** Chart height in dp. */
   height?: number;
 };
 
-const PAD_LEFT = 8;
-const PAD_RIGHT = 14;
-const PAD_TOP = 22;
-const PAD_BOTTOM = 22;
+const PAD_LEFT = 58;
+const PAD_RIGHT = 16;
+const PAD_TOP = 20;
+const PAD_BOTTOM = 50;
 
 /**
- * SoH-vs-Cycles trend chart shown inside the Battery hero card.
+ * State-of-Health vs Cycles trend chart (company-required view).
  *
- * Replaces the two numeric "State of Health / Cycles" tiles with:
- *  - the same headline values at the top (kept for at-a-glance reading)
- *  - a smooth catmull-rom spline of SoH over Cycles
- *  - an animated stroke reveal (left → right) on mount
- *  - a pulsing brand-green marker at the current position with a callout
- *
- * Themed via `useTheme()` so it adapts to light/dark.
+ * X axis = charge cycles, Y axis = SoH %. The line runs from the battery's
+ * start-of-life baseline (0 cycles → 100% SoH) through every recorded reading
+ * to the current point, which is highlighted. Axes are labelled with real
+ * values so the health-vs-usage relationship is readable at a glance.
  */
-export function SohVsCyclesChart({
-  soh,
-  cycles,
-  data,
-  height = 150,
-}: Props) {
+export function SohVsCyclesChart({ soh, cycles, data, height = 210 }: Props) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const reveal = useSharedValue(0);
-  const pulse = useSharedValue(0);
 
-  const series = useMemo(
-    () => data ?? buildMockSohSeries(cycles, soh),
-    [data, cycles, soh],
-  );
+  // Compose the plotted series: start-of-life anchor + real history + current
+  // reading, de-duplicated by cycle count and sorted ascending.
+  const series = useMemo(() => {
+    const byCycles = new Map<number, SohCyclesPoint>();
+    const add = (p: SohCyclesPoint) => {
+      if (!Number.isFinite(p.cycles) || !Number.isFinite(p.soh)) return;
+      byCycles.set(p.cycles, p);
+    };
+    add({ at: '', cycles: 0, soh: 100 });
+    if (data) data.forEach(add);
+    if (Number.isFinite(soh) && Number.isFinite(cycles) && !(soh <= 0 && cycles <= 0)) {
+      add({ at: '', cycles, soh });
+    }
+    return [...byCycles.values()].sort((a, b) => a.cycles - b.cycles);
+  }, [data, cycles, soh]);
 
-  // Stroke reveal (left → right) on mount.
+  // Stroke reveal (left → right) on mount / when the series changes.
   useEffect(() => {
     let cancelled = false;
+    reveal.value = 0;
     AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
       if (cancelled) return;
-      if (reduceMotion) {
-        reveal.value = 1;
-        return;
-      }
-      reveal.value = withTiming(1, {
-        duration: 1100,
-        easing: Easing.out(Easing.cubic),
-      });
+      reveal.value = reduceMotion
+        ? 1
+        : withTiming(1, { duration: 1000, easing: Easing.out(Easing.cubic) });
     });
     return () => {
       cancelled = true;
     };
-  }, [reveal]);
-
-  // Marker pulse (subtle scale loop).
-  useEffect(() => {
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
-      if (cancelled || reduceMotion) return;
-      pulse.value = 0;
-      pulse.value = withRepeat(
-        withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.quad) }),
-        -1,
-        true,
-      );
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimation(pulse);
-      pulse.value = 0;
-    };
-  }, [pulse]);
+  }, [reveal, series]);
 
   const geometry = useMemo(() => {
     if (width === 0 || series.length === 0) return null;
 
     const xs = series.map((p) => p.cycles);
     const ys = series.map((p) => p.soh);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    // Y axis: pin to [min(soh)-2, 100] so the current point sits near the top
-    // when SoH is healthy, and the line still has visible vertical room when
-    // there's drift.
-    const minY = Math.max(0, Math.min(...ys) - 2);
-    const maxY = 100;
+    const minX = 0;
+    const maxX = Math.max(1, ...xs);
+    const minSoh = Math.min(100, ...ys);
+    // Y domain in tidy 10% steps, floor near the lowest reading but never above
+    // 80% (the conventional LFP end-of-life threshold) so degradation is visible.
+    const yMin = Math.max(0, Math.min(80, Math.floor((minSoh - 2) / 10) * 10));
+    const yMax = 100;
 
     const innerW = Math.max(1, width - PAD_LEFT - PAD_RIGHT);
     const innerH = Math.max(1, height - PAD_TOP - PAD_BOTTOM);
@@ -123,40 +104,32 @@ export function SohVsCyclesChart({
     const x = (c: number) =>
       PAD_LEFT + ((c - minX) / Math.max(1, maxX - minX)) * innerW;
     const y = (s: number) =>
-      PAD_TOP + (1 - (s - minY) / Math.max(0.001, maxY - minY)) * innerH;
+      PAD_TOP + (1 - (s - yMin) / Math.max(0.001, yMax - yMin)) * innerH;
 
     const pts = series.map((p) => ({ x: x(p.cycles), y: y(p.soh) }));
+    const baseY = PAD_TOP + innerH;
+
+    const yTicks = uniqueNums([yMax, Math.round((yMax + yMin) / 2), yMin]);
+    const xTicks = uniqueNums([minX, Math.round(maxX / 2), maxX]);
 
     return {
       pts,
       linePath: catmullRomPath(pts),
-      fillPath: areaPath(pts, height - PAD_BOTTOM),
-      gridY: { top: PAD_TOP, bottom: height - PAD_BOTTOM },
+      fillPath: areaPath(pts, baseY),
+      x,
+      y,
+      yTicks,
+      xTicks,
+      baseY,
+      leftX: PAD_LEFT,
+      rightX: PAD_LEFT + innerW,
     };
   }, [series, width, height]);
 
-  // Animated dasharray reveal — strokeDasharray is a fixed large value, the
-  // dashoffset starts at the same length and tweens to 0.
   const DASH = 4000;
   const animatedLineProps = useAnimatedProps(() => ({
     strokeDasharray: DASH,
     strokeDashoffset: DASH * (1 - reveal.value),
-  }));
-
-  // Marker pulse halo
-  const markerHaloProps = useAnimatedProps(() => ({
-    r: 8 + pulse.value * 6,
-    opacity: 0.35 - pulse.value * 0.25,
-  }));
-
-  const markerCoreStyle = useAnimatedStyle(() => ({
-    opacity: reveal.value,
-    transform: [{ scale: 0.8 + reveal.value * 0.2 }],
-  }));
-
-  const calloutStyle = useAnimatedStyle(() => ({
-    opacity: reveal.value,
-    transform: [{ translateY: (1 - reveal.value) * 6 }],
   }));
 
   const last = geometry?.pts[geometry.pts.length - 1] ?? null;
@@ -166,19 +139,17 @@ export function SohVsCyclesChart({
       style={styles.root}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
     >
-      {/* Headline values — kept above the chart */}
+      {/* Headline values */}
       <View style={styles.headerRow}>
         <Headline
           label="STATE OF HEALTH"
           value={`${Math.round(soh)}%`}
           color={theme.colors.textPrimary}
         />
-        <View
-          style={[styles.divider, { backgroundColor: theme.colors.border }]}
-        />
+        <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
         <Headline
           label="CYCLES"
-          value={String(cycles)}
+          value={formatCycles(cycles)}
           color={theme.colors.textPrimary}
         />
       </View>
@@ -188,41 +159,92 @@ export function SohVsCyclesChart({
           <Svg width={width} height={height}>
             <Defs>
               <LinearGradient id="sohArea" x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0"
-                  stopColor={theme.colors.brand}
-                  stopOpacity={0.32}
-                />
-                <Stop
-                  offset="1"
-                  stopColor={theme.colors.brand}
-                  stopOpacity={0}
-                />
+                <Stop offset="0" stopColor={theme.colors.brand} stopOpacity={0.28} />
+                <Stop offset="1" stopColor={theme.colors.brand} stopOpacity={0} />
               </LinearGradient>
             </Defs>
 
-            {/* Top + bottom guide lines (very light) */}
-            <Line
-              x1={PAD_LEFT}
-              y1={geometry.gridY.top}
-              x2={width - PAD_RIGHT}
-              y2={geometry.gridY.top}
-              stroke={theme.colors.border}
-              strokeWidth={StyleSheet.hairlineWidth}
-            />
-            <Line
-              x1={PAD_LEFT}
-              y1={geometry.gridY.bottom}
-              x2={width - PAD_RIGHT}
-              y2={geometry.gridY.bottom}
-              stroke={theme.colors.border}
-              strokeWidth={StyleSheet.hairlineWidth}
-            />
+            {/* Y axis title — "SoH (%)", rotated up the left edge */}
+            <SvgText
+              x={14}
+              y={PAD_TOP + (geometry.baseY - PAD_TOP) / 2}
+              fontSize={13}
+              fontWeight="800"
+              fill={theme.colors.textSecondary}
+              textAnchor="middle"
+              transform={`rotate(-90, 14, ${PAD_TOP + (geometry.baseY - PAD_TOP) / 2})`}
+            >
+              SoH
+            </SvgText>
 
-            {/* Area fill */}
+            {/* Y gridlines + % labels */}
+            {geometry.yTicks.flatMap((v) => {
+              const yy = geometry.y(v);
+              return [
+                <Line
+                  key={`yl-${v}`}
+                  x1={geometry.leftX}
+                  y1={yy}
+                  x2={geometry.rightX}
+                  y2={yy}
+                  stroke={theme.colors.border}
+                  strokeWidth={StyleSheet.hairlineWidth}
+                  strokeOpacity={0.7}
+                  strokeDasharray={v === 100 ? undefined : [3, 4]}
+                />,
+                <SvgText
+                  key={`yt-${v}`}
+                  x={geometry.leftX - 8}
+                  y={yy + 4}
+                  fontSize={12}
+                  fontWeight="800"
+                  fill={theme.colors.textSecondary}
+                  textAnchor="end"
+                >
+                  {v}
+                </SvgText>,
+              ];
+            })}
+
+            {/* X axis baseline + cycle labels */}
+            <Line
+              x1={geometry.leftX}
+              y1={geometry.baseY}
+              x2={geometry.rightX}
+              y2={geometry.baseY}
+              stroke={theme.colors.borderStrong}
+              strokeWidth={StyleSheet.hairlineWidth}
+            />
+            {geometry.xTicks.map((v) => (
+              <SvgText
+                key={`x-${v}`}
+                x={geometry.x(v)}
+                y={geometry.baseY + 20}
+                fontSize={12}
+                fontWeight="800"
+                fill={theme.colors.textSecondary}
+                textAnchor={
+                  v === 0 ? 'start' : v === geometry.xTicks[geometry.xTicks.length - 1] ? 'end' : 'middle'
+                }
+              >
+                {formatCycles(v)}
+              </SvgText>
+            ))}
+
+            {/* X axis title */}
+            <SvgText
+              x={geometry.leftX + (geometry.rightX - geometry.leftX) / 2}
+              y={height - 6}
+              fontSize={13}
+              fontWeight="800"
+              fill={theme.colors.textSecondary}
+              textAnchor="middle"
+            >
+              Cycles
+            </SvgText>
+
+            {/* Area + animated line */}
             <Path d={geometry.fillPath} fill="url(#sohArea)" />
-
-            {/* Animated stroke */}
             <AnimatedPath
               d={geometry.linePath}
               stroke={theme.colors.brand}
@@ -233,69 +255,25 @@ export function SohVsCyclesChart({
               animatedProps={animatedLineProps}
             />
 
-            {/* Current marker — pulsing halo */}
+            {/* Current point marker */}
             {last ? (
-              <AnimatedCircle
-                cx={last.x}
-                cy={last.y}
-                fill={theme.colors.brand}
-                animatedProps={markerHaloProps}
-              />
+              <>
+                <Circle cx={last.x} cy={last.y} r={7} fill={theme.colors.brand} opacity={0.18} />
+                <Circle
+                  cx={last.x}
+                  cy={last.y}
+                  r={4}
+                  fill={theme.colors.brand}
+                  stroke={theme.colors.surface}
+                  strokeWidth={2}
+                />
+              </>
             ) : null}
           </Svg>
-
-          {/* Marker core (View instead of Circle so we can use opacity-tween cleanly) */}
-          {last ? (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.markerCore,
-                {
-                  left: last.x - 6,
-                  top: last.y - 6,
-                  borderColor: theme.colors.surface,
-                  backgroundColor: theme.colors.brand,
-                },
-                markerCoreStyle,
-              ]}
-            />
-          ) : null}
-
-          {/* Callout pill */}
-          {last ? (
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.callout,
-                calloutPositionFor(last, width, height),
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.border,
-                },
-                calloutStyle,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.calloutText,
-                  { color: theme.colors.textPrimary },
-                ]}
-                numberOfLines={1}
-              >
-                Current:{' '}
-                <Text style={{ color: theme.colors.brand, fontWeight: '800' }}>
-                  {Math.round(soh)}% SoH
-                </Text>
-                {'  @  '}
-                {cycles} cycles
-              </Text>
-            </Animated.View>
-          ) : null}
         </View>
       ) : (
         <View style={{ width: '100%', height }} />
       )}
-
     </View>
   );
 }
@@ -322,61 +300,28 @@ function Headline({
   );
 }
 
-// -------- Mock data --------
-
-/**
- * Builds a plausible declining SoH-vs-Cycles trail for the given current
- * point. Used until the backend `/plants/:id/soh-cycles` endpoint ships.
- */
-export function buildMockSohSeries(
-  currentCycles: number,
-  currentSoh: number,
-  samples = 14,
-): SohCyclesPoint[] {
-  const start = Math.max(0, currentCycles - samples * 220);
-  const step = (currentCycles - start) / Math.max(1, samples - 1);
-  const out: SohCyclesPoint[] = [];
-  for (let i = 0; i < samples; i++) {
-    const cycles = Math.round(start + step * i);
-    const t = i / Math.max(1, samples - 1);
-    // Linear taper from ~100 down to current SoH, with mild jitter so the
-    // line doesn't look perfectly straight.
-    const noise = Math.sin(i * 1.37) * 0.35;
-    const soh = Math.max(
-      55,
-      Math.min(100, 100 - (100 - currentSoh) * t + noise),
-    );
-    out.push({
-      at: new Date(Date.now() - (samples - i - 1) * 86_400_000).toISOString(),
-      cycles,
-      soh: Number(soh.toFixed(1)),
-    });
-  }
-  // Ensure the last point is exactly the current value.
-  const lastIdx = out.length - 1;
-  if (out[lastIdx]) {
-    out[lastIdx] = {
-      ...out[lastIdx]!,
-      cycles: currentCycles,
-      soh: Number(currentSoh.toFixed(1)),
-    };
-  }
-  return out;
-}
-
 // -------- Geometry helpers --------
 
 type Pt = { x: number; y: number };
 
+function uniqueNums(values: number[]): number[] {
+  return [...new Set(values)];
+}
+
+function formatCycles(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  return Math.round(n).toLocaleString('en-US');
+}
+
 /**
- * Smooth catmull-rom spline → cubic bezier path. Tension factor 0.5 gives a
- * gentle curve without overshoot.
+ * Smooth catmull-rom spline → cubic bezier path. Falls back to a single
+ * moveto for one point (the marker still renders).
  */
 function catmullRomPath(points: Pt[]): string {
   if (points.length === 0) return '';
   if (points.length === 1) {
     const p = points[0]!;
-    return `M ${p.x} ${p.y}`;
+    return `M ${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
   }
 
   const p0 = points[0]!;
@@ -406,31 +351,12 @@ function areaPath(points: Pt[], baselineY: number): string {
   return `${linePath} L ${last.x.toFixed(2)} ${baselineY.toFixed(2)} L ${first.x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
 }
 
-/**
- * Position the callout above the current point, but flip below if there's no
- * room above. Horizontal-clamped so it never spills past the chart bounds.
- */
-function calloutPositionFor(last: Pt, width: number, height: number) {
-  const calloutW = 200;
-  const calloutH = 28;
-  const margin = 6;
-  let left = last.x - calloutW / 2;
-  if (left < 4) left = 4;
-  if (left + calloutW > width - 4) left = width - calloutW - 4;
-
-  let top = last.y - calloutH - margin - 6;
-  if (top < 0) top = last.y + margin + 6;
-  if (top + calloutH > height) top = height - calloutH - 2;
-
-  return { left, top, width: calloutW, height: calloutH };
-}
-
 // -------- Styles --------
 
 const styles = StyleSheet.create({
   root: {
     width: '100%',
-    gap: 10,
+    gap: 8,
   },
   headerRow: {
     flexDirection: 'row',
@@ -454,30 +380,11 @@ const styles = StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     height: 36,
   },
-
-  markerCore: {
-    position: 'absolute',
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-  },
-  callout: {
-    position: 'absolute',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  calloutText: {
-    fontSize: 11.5,
-    fontWeight: '600',
+  axisCaption: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    marginTop: 2,
   },
 });

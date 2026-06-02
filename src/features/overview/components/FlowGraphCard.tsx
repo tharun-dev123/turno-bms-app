@@ -41,13 +41,10 @@ const GRID_VOLTAGE = 230; // V AC
 const BATTERY_VOLTAGE = 48; // V DC
 const APPLIANCE_VOLTAGE = 230; // V AC
 
-// Placeholder wattage magnitudes mirroring the reference screenshot.
-// Replace with live telemetry fields when the backend exposes them.
-const GRID_W_CHG = 623;
-const BATTERY_W = 509;
-const UPS_W_DSCHG = 509;
-const HOME_W_DSCHG = 310;
-const VEHICLE_W_DSCHG = 250;
+// Per-node power (wattage) is not exposed by the BMS telemetry, so it renders
+// as "—". The flow direction + battery SoC below are real (derived from the
+// live charge/discharge status). NaN → formatWattage() returns "—".
+const NO_WATTAGE = NaN;
 
 // Card geometry. Heights are fixed; widths scale with available space.
 const TOP_Y = 72;
@@ -328,7 +325,7 @@ export function FlowGraphCard({ soc, status }: Props) {
               accent={isCharging ? CHG_COLOR : undefined}
               pulseStyle={gridPulseStyle}
               readout={{
-                wattage: isCharging ? GRID_W_CHG : 0,
+                wattage: NO_WATTAGE,
                 voltage: GRID_VOLTAGE,
                 statusLabel: isCharging ? 'On grid' : 'Idle',
                 statusColor: isCharging ? CHG_COLOR : undefined,
@@ -352,11 +349,7 @@ export function FlowGraphCard({ soc, status }: Props) {
               }
               pulseStyle={batteryPulseStyle}
               readout={{
-                wattage: isCharging
-                  ? BATTERY_W
-                  : isDischarging
-                  ? -BATTERY_W
-                  : 0,
+                wattage: NO_WATTAGE,
                 voltage: BATTERY_VOLTAGE,
                 statusLabel: `${Math.round(soc)}%`,
                 accent: isCharging
@@ -373,7 +366,7 @@ export function FlowGraphCard({ soc, status }: Props) {
               accent={isDischarging ? DSCHG_COLOR : undefined}
               pulseStyle={upsPulseStyle}
               readout={{
-                wattage: isDischarging ? UPS_W_DSCHG : 0,
+                wattage: NO_WATTAGE,
                 voltage: APPLIANCE_VOLTAGE,
                 accent: isDischarging ? DSCHG_COLOR : undefined,
               }}
@@ -385,7 +378,7 @@ export function FlowGraphCard({ soc, status }: Props) {
               accent={isDischarging ? DSCHG_COLOR : undefined}
               pulseStyle={homePulseStyle}
               readout={{
-                wattage: isDischarging ? HOME_W_DSCHG : 0,
+                wattage: NO_WATTAGE,
                 voltage: APPLIANCE_VOLTAGE,
                 accent: isDischarging ? DSCHG_COLOR : undefined,
               }}
@@ -397,7 +390,7 @@ export function FlowGraphCard({ soc, status }: Props) {
               accent={isDischarging ? DSCHG_COLOR : undefined}
               pulseStyle={vehiclePulseStyle}
               readout={{
-                wattage: isDischarging ? VEHICLE_W_DSCHG : 0,
+                wattage: NO_WATTAGE,
                 voltage: APPLIANCE_VOLTAGE,
                 accent: isDischarging ? DSCHG_COLOR : undefined,
               }}

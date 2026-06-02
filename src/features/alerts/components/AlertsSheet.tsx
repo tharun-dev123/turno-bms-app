@@ -10,13 +10,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
   BellOff,
-  CheckCircle2,
   Info,
   ShieldAlert,
+  WifiOff,
   X,
   type LucideIcon,
 } from 'lucide-react-native';
 
+import { EmptyState } from '@/components/EmptyState';
+import { Skeleton } from '@/components/Skeleton';
 import { useAlerts, useMarkAlertRead } from '@/hooks/useAlerts';
 import { useCurrentPlant } from '@/hooks/useCurrentPlant';
 import { useTheme } from '@/theme';
@@ -36,7 +38,7 @@ export function AlertsSheet({ visible, onClose }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const plant = useCurrentPlant();
-  const { alerts, isLoading } = useAlerts(plant?.id);
+  const { alerts, isLoading, isError, refetch } = useAlerts(plant?.id);
   const markRead = useMarkAlertRead(plant?.id);
 
   const sorted = [...alerts].sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -88,11 +90,27 @@ export function AlertsSheet({ visible, onClose }: Props) {
           </Pressable>
         </View>
 
-        {/* List */}
+        {/* List — loading / error / empty / has-data */}
         {isLoading ? (
           <LoadingState />
+        ) : isError ? (
+          <View style={styles.empty}>
+            <EmptyState
+              tone="danger"
+              icon={WifiOff}
+              title="Couldn’t load notifications"
+              description="Check your connection and try again."
+              cta={{ label: 'Try again', onPress: () => void refetch() }}
+            />
+          </View>
         ) : sorted.length === 0 ? (
-          <EmptyState />
+          <View style={styles.empty}>
+            <EmptyState
+              icon={BellOff}
+              title="All clear"
+              description="No notifications for this device right now."
+            />
+          </View>
         ) : (
           <FlatList
             data={sorted}
@@ -175,35 +193,12 @@ function AlertRow({
   );
 }
 
-function EmptyState() {
-  const theme = useTheme();
-  return (
-    <View style={styles.empty}>
-      <View
-        style={[
-          styles.emptyIcon,
-          { backgroundColor: theme.colors.brandSoft },
-        ]}
-      >
-        <BellOff size={28} color={theme.colors.brand} strokeWidth={2} />
-      </View>
-      <Text style={[styles.emptyTitle, { color: theme.colors.textPrimary }]}>
-        All clear
-      </Text>
-      <Text style={[styles.emptyBody, { color: theme.colors.textMuted }]}>
-        No notifications for this device right now.
-      </Text>
-    </View>
-  );
-}
-
 function LoadingState() {
-  const theme = useTheme();
   return (
-    <View style={styles.empty}>
-      <Text style={[styles.emptyBody, { color: theme.colors.textMuted }]}>
-        Loading notifications…
-      </Text>
+    <View style={styles.loading}>
+      <Skeleton height={74} radius={14} />
+      <Skeleton height={74} radius={14} />
+      <Skeleton height={74} radius={14} />
     </View>
   );
 }
@@ -339,28 +334,17 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
 
-  // Empty
+  // Loading skeletons
+  loading: {
+    padding: 16,
+    gap: 10,
+  },
+
+  // Empty / error
   empty: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 32,
-    gap: 12,
-  },
-  emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  emptyBody: {
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
+    paddingHorizontal: 8,
   },
 });

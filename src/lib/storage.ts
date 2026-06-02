@@ -39,3 +39,12 @@ export const STORAGE_KEYS = {
   onboardingDone: 'turno.onboarding.done',
   themeMode: 'turno.ui.themeMode',
 } as const;
+
+/**
+ * Per-device key for the locally-accumulated SoH-vs-cycles history. Each live
+ * reading appends a real (cycles, soh) sample so the device chart builds a
+ * genuine trend over time — there is no server history endpoint yet.
+ */
+export function sohHistoryKey(deviceUuid: string): string {
+  return `turno.soh.history.${deviceUuid}`;
+}

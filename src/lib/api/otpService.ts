@@ -1,8 +1,8 @@
 /**
  * Client for the Turno SMS OTP service (`/otp/v2` controller).
  *
- * Talks directly to OTP_BASE_URL — separate from the mocked apiClient and from
- * the battery-backend client. The contract mirrors the backend exactly:
+ * Talks directly to OTP_BASE_URL — separate from the battery-backend client.
+ * The contract mirrors the backend exactly:
  *   POST /otp/v2/initiate  { mobile, name? }  -> ResponseDTO<Void>
  *   POST /otp/v2/verify    { mobile, otpCode } -> ResponseDTO<Void>
  *
@@ -36,7 +36,6 @@ export class OtpError extends Error {
 
 async function postOtp(path: string, body: Record<string, unknown>): Promise<ResponseDTO> {
   const url = `${OTP_BASE_URL}${path}`;
-  console.log(`[API] → POST ${url}`, body);
 
   let res: Response;
   try {
@@ -46,7 +45,6 @@ async function postOtp(path: string, body: Record<string, unknown>): Promise<Res
       body: JSON.stringify(body),
     });
   } catch {
-    console.log(`[API] ← POST ${url} (network error)`);
     throw new OtpError('Network error. Check your connection and try again.', 'network');
   }
 
@@ -56,7 +54,6 @@ async function postOtp(path: string, body: Record<string, unknown>): Promise<Res
   } catch {
     // Some error responses may not be JSON — fall through to status handling.
   }
-  console.log(`[API] ← POST ${url} ${res.status}`, data);
 
   if (res.ok) return data;
 

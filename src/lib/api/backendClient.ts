@@ -30,7 +30,6 @@ export function configureBackendAuth(opts: {
 export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
   const token = req.token ?? tokenProvider();
   const url = `${BACKEND_BASE_URL}${req.path}`;
-  console.log(`[API] → ${req.method} ${url}`, req.body ?? '');
 
   const res = await fetch(url, {
     method: req.method,
@@ -42,12 +41,10 @@ export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
   });
 
   if (res.status === 401) {
-    console.log(`[API] ← ${req.method} ${url} ${res.status}`);
     onUnauthorized();
     throw new BackendError('Session expired', 401);
   }
   if (res.status === 204) {
-    console.log(`[API] ← ${req.method} ${url} 204 (no content)`);
     return null;
   }
   if (!res.ok) {
@@ -57,10 +54,8 @@ export async function backendFetch<T>(req: BackendRequest): Promise<T | null> {
     } catch {
       // ignore
     }
-    console.log(`[API] ← ${req.method} ${url} ${res.status}`, text);
     throw new BackendError(text || res.statusText, res.status);
   }
   const data = (await res.json()) as T;
-  console.log(`[API] ← ${req.method} ${url} ${res.status}`, data);
   return data;
 }

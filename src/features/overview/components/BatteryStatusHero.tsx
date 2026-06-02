@@ -9,7 +9,7 @@ import Svg, { Rect } from 'react-native-svg';
 import { ArrowDown, MinusCircle, Zap, type LucideIcon } from 'lucide-react-native';
 
 import { useTheme } from '@/theme';
-import type { BatteryStatus } from '@/types/domain';
+import type { BatteryStatus, SohCyclesPoint } from '@/types/domain';
 
 import { SohVsCyclesChart } from './SohVsCyclesChart';
 
@@ -19,6 +19,8 @@ export type BatteryStatusHeroProps = {
   cycles: number;
   status: BatteryStatus;
   lastUpdatedLocal?: string; // "HH:mm:ss" or similar
+  /** Real accumulated SoH-vs-cycles history for the trend chart. */
+  sohHistory?: SohCyclesPoint[];
 };
 
 const BATTERY_WIDTH = 260;
@@ -40,6 +42,7 @@ export function BatteryStatusHero({
   cycles,
   status,
   lastUpdatedLocal,
+  sohHistory,
 }: BatteryStatusHeroProps) {
   const theme = useTheme();
   const fill = useSharedValue(0);
@@ -121,7 +124,7 @@ export function BatteryStatusHero({
       </View>
 
       <View style={styles.chartWrap}>
-        <SohVsCyclesChart soh={soh} cycles={cycles} />
+        <SohVsCyclesChart soh={soh} cycles={cycles} data={sohHistory} />
       </View>
     </View>
   );

@@ -1,5 +1,5 @@
 /**
- * Domain types — single source of truth for both mocks and the real API.
+ * Domain types — single source of truth for the app's view of the API.
  * Keep this file backend-spec-compatible with `Dashboard - IoT - Dashboard parameters.pdf`.
  * Customer-visible fields only (derived at the API edge from raw BMS telemetry).
  */

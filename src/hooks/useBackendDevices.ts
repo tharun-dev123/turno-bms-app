@@ -11,7 +11,9 @@ import { parseBackendData } from '@/lib/telemetry/parse';
 import { useAuthStore } from '@/store/authStore';
 import type { CustomerTelemetry, Plant } from '@/types/domain';
 
-function deviceToPlant(d: BackendDevice): Plant {
+export const DEVICES_QUERY_KEY = ['backend', 'devices'] as const;
+
+export function deviceToPlant(d: BackendDevice): Plant {
   return {
     id: d.uuid,
     serialNumber: d.deviceId,
@@ -28,13 +30,14 @@ function deviceToPlant(d: BackendDevice): Plant {
 export function useDevices(): {
   plants: Plant[] | undefined;
   isLoading: boolean;
+  isError: boolean;
   isRefetching: boolean;
   refetch: () => Promise<unknown>;
 } {
   const token = useAuthStore((s) => s.token);
 
   const q = useQuery<Plant[]>({
-    queryKey: ['backend', 'devices'],
+    queryKey: DEVICES_QUERY_KEY,
     enabled: Boolean(token),
     queryFn: async () => {
       const list = (await listDevices()) ?? [];
@@ -45,6 +48,7 @@ export function useDevices(): {
   return {
     plants: q.data,
     isLoading: q.isLoading,
+    isError: q.isError,
     isRefetching: q.isRefetching,
     refetch: q.refetch,
   };

@@ -12,6 +12,7 @@ import {
 
 import { AppHeader } from '@/components/AppHeader';
 import { Card } from '@/components/Card';
+import { Skeleton } from '@/components/Skeleton';
 import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
 import { useAuthStore } from '@/store/authStore';
 import { usePlantStore } from '@/store/plantStore';
@@ -34,7 +35,13 @@ export function ProfileTabScreen() {
     await signOut();
   };
 
-  const initial = (user?.name ?? 'T').slice(0, 1).toUpperCase();
+  // Real, JWT/`/me`-sourced values. No placeholders — missing text shows "—".
+  const name = user?.name?.trim() ?? '';
+  const phone = user?.phone?.trim() ?? '';
+  const email = user?.email?.trim() ?? '';
+  const address = user?.address?.trim() ?? '';
+  const initialSource = name || phone.replace(/\D/g, '');
+  const initial = initialSource ? initialSource[0]!.toUpperCase() : '';
 
   const scrollRef = useRef<ScrollView>(null);
   useResetScrollOnTab(scrollRef);
@@ -48,24 +55,33 @@ export function ProfileTabScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Identity */}
-        <Card style={styles.identity}>
-          <View
-            style={[
-              styles.avatar,
-              { backgroundColor: theme.colors.brandSoft },
-            ]}
-          >
-            <Text style={[styles.avatarText, { color: theme.colors.brand }]}>
-              {initial}
+        {!user ? (
+          <Card style={styles.identity}>
+            <Skeleton width={80} height={80} radius={40} />
+            <Skeleton width={160} height={20} radius={6} style={{ marginTop: 14 }} />
+            <Skeleton width={120} height={14} radius={6} style={{ marginTop: 8 }} />
+          </Card>
+        ) : (
+          <Card style={styles.identity}>
+            <View
+              style={[styles.avatar, { backgroundColor: theme.colors.brandSoft }]}
+            >
+              {initial ? (
+                <Text style={[styles.avatarText, { color: theme.colors.brand }]}>
+                  {initial}
+                </Text>
+              ) : (
+                <User2 size={34} color={theme.colors.brand} strokeWidth={2.2} />
+              )}
+            </View>
+            <Text style={[styles.name, { color: theme.colors.textPrimary }]}>
+              {name || '—'}
             </Text>
-          </View>
-          <Text style={[styles.name, { color: theme.colors.textPrimary }]}>
-            {user?.name ?? 'Turno Customer'}
-          </Text>
-          <Text style={[styles.phone, { color: theme.colors.textMuted }]}>
-            {user?.phone ?? '—'}
-          </Text>
-        </Card>
+            <Text style={[styles.phone, { color: theme.colors.textMuted }]}>
+              {phone || '—'}
+            </Text>
+          </Card>
+        )}
 
         {/* Details */}
         <SectionLabel text="Contact Details" />
@@ -73,27 +89,29 @@ export function ProfileTabScreen() {
           <DetailRow
             icon={<User2 size={18} color={theme.colors.brand} />}
             label="Full Name"
-            value={user?.name ?? '—'}
+            value={name || '—'}
+            muted={!name}
           />
           <Divider />
           <DetailRow
             icon={<Phone size={18} color={theme.colors.brand} />}
             label="Phone"
-            value={user?.phone ?? '—'}
+            value={phone || '—'}
+            muted={!phone}
           />
           <Divider />
           <DetailRow
             icon={<Mail size={18} color={theme.colors.brand} />}
             label="Email"
-            value={user?.email ?? 'Not provided'}
-            muted={!user?.email}
+            value={email || '—'}
+            muted={!email}
           />
           <Divider />
           <DetailRow
             icon={<MapPin size={18} color={theme.colors.brand} />}
             label="Address"
-            value={user?.address ?? 'Not provided'}
-            muted={!user?.address}
+            value={address || '—'}
+            muted={!address}
           />
         </Card>
 

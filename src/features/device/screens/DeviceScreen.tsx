@@ -9,18 +9,22 @@ import {
 import {
   Battery,
   BatteryCharging,
+  BatteryWarning,
   Check,
   ChevronRight,
   Repeat,
+  WifiOff,
 } from 'lucide-react-native';
 
 import { AppHeader } from '@/components/AppHeader';
 import { Badge } from '@/components/Badge';
 import { Card } from '@/components/Card';
+import { EmptyState } from '@/components/EmptyState';
 import { Skeleton } from '@/components/Skeleton';
 import { useDeviceLatest, useDevices } from '@/hooks/useBackendDevices';
 import { useFleetEnergyToday } from '@/hooks/useFleetEnergyToday';
 import { useResetScrollOnTab } from '@/hooks/useResetScrollOnTab';
+import { useSohCyclesHistory } from '@/hooks/useSohCyclesHistory';
 import { usePlantStore } from '@/store/plantStore';
 import { useTheme } from '@/theme';
 import type { Plant } from '@/types/domain';
@@ -47,7 +51,12 @@ export function DeviceScreen() {
   const theme = useTheme();
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
-  const { plants, isLoading } = useDevices();
+  const {
+    plants,
+    isLoading,
+    isError: devicesError,
+    refetch: refetchDevices,
+  } = useDevices();
   const currentId = usePlantStore((s) => s.currentPlantId);
   const setCurrent = usePlantStore((s) => s.setCurrentPlantId);
 
@@ -64,10 +73,20 @@ export function DeviceScreen() {
   const {
     data: telemetry,
     isLoading: telemetryLoading,
+    isError: telemetryError,
     awaiting: awaitingFirstReading,
+    refetch: refetchTelemetry,
   } = useDeviceLatest(active?.id);
 
   const { energy: fleetEnergyToday } = useFleetEnergyToday();
+
+  // Real SoH-vs-cycles trend, accumulated on-device from each live reading.
+  const sohHistory = useSohCyclesHistory(
+    active?.id,
+    telemetry?.soh,
+    telemetry?.cycles,
+    telemetry?.at,
+  );
 
   const onSwitchDevice = async (id: string) => {
     await setCurrent(id);
@@ -85,51 +104,61 @@ export function DeviceScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <ActiveDeviceHeader
-          plant={active}
-          loading={isLoading && !active}
-          canSwitch={others.length > 0}
-          switcherOpen={switcherOpen}
-          onToggleSwitcher={() => setSwitcherOpen((v) => !v)}
-        />
-
-        {switcherOpen ? (
-          <View style={styles.switcherWrap}>
-            <SectionLabel text={`Other devices · ${others.length}`} />
-            {others.length === 0 ? (
-              <EmptyOthers />
-            ) : (
-              others.map((p) => (
-                <OtherDeviceRow
-                  key={p.id}
-                  plant={p}
-                  onPress={() => void onSwitchDevice(p.id)}
-                />
-              ))
-            )}
-          </View>
-        ) : null}
-
-        {/* Telemetry body */}
-        {!active ? null : awaitingFirstReading ? (
-          <Card style={styles.awaitingCard}>
-            <Text
-              style={[styles.awaitingText, { color: theme.colors.textMuted }]}
-            >
-              Waiting for first reading…
-            </Text>
-          </Card>
-        ) : !telemetry || telemetryLoading ? (
-          <View style={styles.skeletonBlock}>
-            <Skeleton height={220} radius={16} />
-            <Skeleton height={180} radius={16} />
-            <Skeleton height={100} radius={16} />
-            <Skeleton height={120} radius={16} />
-            <Skeleton height={260} radius={16} />
-          </View>
-        ) : (
+        {active ? (
           <>
-            <View style={styles.sectionSpacer} />
+            <ActiveDeviceHeader
+              plant={active}
+              loading={false}
+              canSwitch={others.length > 0}
+              switcherOpen={switcherOpen}
+              onToggleSwitcher={() => setSwitcherOpen((v) => !v)}
+            />
+
+            {switcherOpen ? (
+              <View style={styles.switcherWrap}>
+                <SectionLabel text={`Other devices · ${others.length}`} />
+                {others.length === 0 ? (
+                  <EmptyOthers />
+                ) : (
+                  others.map((p) => (
+                    <OtherDeviceRow
+                      key={p.id}
+                      plant={p}
+                      onPress={() => void onSwitchDevice(p.id)}
+                    />
+                  ))
+                )}
+              </View>
+            ) : null}
+
+            {/* Telemetry body — awaiting / error / loading / has-data */}
+            {awaitingFirstReading ? (
+              <Card style={styles.awaitingCard}>
+                <Text
+                  style={[styles.awaitingText, { color: theme.colors.textMuted }]}
+                >
+                  Waiting for first reading…
+                </Text>
+              </Card>
+            ) : telemetryError && !telemetry ? (
+              <EmptyState
+                tone="danger"
+                icon={WifiOff}
+                title="Couldn’t load this device"
+                description="We couldn’t fetch the latest reading. Check your connection and try again."
+                cta={{ label: 'Try again', onPress: () => refetchTelemetry() }}
+              />
+            ) : !telemetry || telemetryLoading ? (
+              <View style={styles.skeletonBlock}>
+                <Skeleton height={220} radius={16} />
+                <Skeleton height={180} radius={16} />
+                <Skeleton height={100} radius={16} />
+                <Skeleton height={120} radius={16} />
+                <Skeleton height={260} radius={16} />
+              </View>
+            ) : (
+              <>
+                <View style={styles.sectionSpacer} />
             <Card style={{ paddingVertical: 20 }}>
               <BatteryStatusHero
                 soc={telemetry.soc}
@@ -137,6 +166,7 @@ export function DeviceScreen() {
                 cycles={telemetry.cycles}
                 status={telemetry.status}
                 lastUpdatedLocal={telemetry.localTime}
+                sohHistory={sohHistory}
               />
             </Card>
 
@@ -163,7 +193,31 @@ export function DeviceScreen() {
 
             <View style={styles.sectionSpacerLarge} />
             <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
+              </>
+            )}
           </>
+        ) : isLoading ? (
+          <ActiveDeviceHeader
+            plant={null}
+            loading
+            canSwitch={false}
+            switcherOpen={false}
+            onToggleSwitcher={() => {}}
+          />
+        ) : devicesError ? (
+          <EmptyState
+            tone="danger"
+            icon={WifiOff}
+            title="Couldn’t load your devices"
+            description="Check your connection and try again."
+            cta={{ label: 'Try again', onPress: () => void refetchDevices() }}
+          />
+        ) : (
+          <EmptyState
+            icon={BatteryWarning}
+            title="No device linked yet"
+            description="Once a battery pack is linked to your account, its live data will show up here."
+          />
         )}
       </ScrollView>
     </View>
