@@ -32,7 +32,7 @@ import type { Plant } from '@/types/domain';
 import { BatteryStatusHero } from '@/features/overview/components/BatteryStatusHero';
 import { CellBalanceStatusCard } from '@/features/overview/components/CellBalanceStatusCard';
 import { EnergyFlowCard } from '@/features/overview/components/EnergyFlowCard';
-import { FlowGraphCard } from '@/features/overview/components/FlowGraphCard';
+// import { FlowGraphCard } from '@/features/overview/components/FlowGraphCard';
 import { TemperatureDualCard } from '@/features/overview/components/TemperatureDualCard';
 
 /**
@@ -191,8 +191,10 @@ export function DeviceScreen() {
               soc={telemetry.soc}
             />
 
+            {/* Flow graph hidden for now.
             <View style={styles.sectionSpacerLarge} />
             <FlowGraphCard soc={telemetry.soc} status={telemetry.status} />
+            */}
               </>
             )}
           </>
